@@ -682,6 +682,25 @@ def main(argv=None):
     out = (os.path.abspath(args.out) if args.out else output_path(S["output"]) if S["output"]
            else output_path(os.path.basename(folder) + ".mp4"))
     print(f"output     {out}")
+    work_dir = os.path.splitext(out)[0] + "_work"
+    for c in clips:
+        st = os.stat(c["path"])
+        c["key"] = hashlib.sha1(json.dumps([c["path"], st.st_size, int(st.st_mtime), round(c["start"], 3),
+                                            round(c["len"], 3), c["slow"], W, H, fps]
+                                           + (["reverse"] if c["reverse"] else [])).encode()).hexdigest()[:16]
+    if os.path.isdir(work_dir):
+        redo = []
+        for c in clips:
+            if c["file"] not in redo and not os.path.exists(os.path.join(work_dir, f"prep_{c['key']}.mp4")):
+                redo.append(c["file"])
+        if not redo:
+            print("changes    no clips changed - only the order, crossfades, music or length are redone")
+        else:
+            print(f"changes    {len(redo)} clip(s) new or changed since the last run, to be prepared again:")
+            for f in redo[:20]:
+                print(f"           - {f}")
+            if len(redo) > 20:
+                print(f"           ... and {len(redo) - 20} more")
     # disk: the final video (at most the bitrate cap), plus the work folder:
     # prepared clips (one pass, high quality) and the encoded pieces (one pass)
     cap = maxrate_mbps(W, H, fps)
@@ -723,21 +742,19 @@ def main(argv=None):
     preps, fallbacks = {}, []
     uniq = []
     for c in clips:
-        st = os.stat(c["path"])
-        key = hashlib.sha1(json.dumps([c["path"], st.st_size, int(st.st_mtime), round(c["start"], 3),
-                                       round(c["len"], 3), c["slow"], W, H, fps]
-                                      + (["reverse"] if c["reverse"] else [])).encode()).hexdigest()[:16]
-        c["key"] = key
-        if key not in preps:
-            preps[key] = None
+        if c["key"] not in preps:
+            preps[c["key"]] = None
             uniq.append(c)
-    print(f"\npreparing {len(uniq)} clip(s)" + (" (cached ones are reused)" if uniq else ""))
-    for k, c in enumerate(uniq, 1):
+    todo_clips = [c for c in uniq if not os.path.exists(os.path.join(work, f"prep_{c['key']}.mp4"))]
+    print(f"\npreparing {len(todo_clips)} clip(s)"
+          + (f" ({len(uniq) - len(todo_clips)} unchanged, reused)" if len(todo_clips) < len(uniq) else ""))
+    for c in uniq:
+        preps[c["key"]] = os.path.join(work, f"prep_{c['key']}.mp4")
+    for k, c in enumerate(todo_clips, 1):
         path = os.path.join(work, f"prep_{c['key']}.mp4")
-        preps[c["key"]] = path
         if os.path.exists(path):
             continue
-        label = f"  [{k}/{len(uniq)}] {c['file']}"
+        label = f"  [{k}/{len(todo_clips)}] {c['file']}"
         needs_ai = (c["slow"] > 1 and tools.get("rife")) or (c["info"]["h"] < H * 0.95 and tools.get("upscaler"))
         print(label + (" - AI" if needs_ai else ""), end="", flush=True)
         t1 = time.time()
