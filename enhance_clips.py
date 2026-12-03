@@ -138,7 +138,7 @@ def nvenc_works():
 # ---------------------------------------------------------------------------
 # the plan file
 
-def write_starter(folder, plan_path, clips):
+def write_starter(folder, plan_path, clips, output_name):
     lines = [
         f"# Enhance Clips plan for: {folder}",
         "# Lines starting with # are notes. Edit this file, save it, then run",
@@ -154,6 +154,8 @@ def write_starter(folder, plan_path, clips):
         "# (standard = fast; ai = sharper, but many times slower, especially at 4k)",
         "crossfade: 2",
         "# (seconds each clip blends into the next)",
+        f"output: {output_name}",
+        "# (the finished video's name, in PortalMachine's output folder)",
         "# music: C:\\path\\to\\a song or a folder of songs",
         "# music order: First Song; Second Song",
         "# (remove the # at the start of those two lines to add music; songs",
@@ -165,7 +167,8 @@ def write_starter(folder, plan_path, clips):
         "#               a bigger number is slower: slow 3 = one-third speed)",
         "#   trim 2-8    use only seconds 2 to 8 of the clip",
         "#   repeat 2    play it twice in a row",
-        "# for example:   ghost forest.mp4   slow 2   trim 1-9",
+        "#   reverse     play it backwards",
+        "# for example:   ghost forest.mp4   slow 2   trim 1-9   reverse",
         "# Delete a line to leave that clip out. Move lines to change the order.",
         "",
     ] + clips
@@ -173,7 +176,8 @@ def write_starter(folder, plan_path, clips):
         f.write("\n".join(lines) + "\n")
 
 
-OPTION_RE = re.compile(r"\s+(slow\s+[\d.]+x?|trim\s+[\d.:]+\s*-\s*[\d.:]+|repeat\s+\d+x?)\s*$", re.I)
+OPTION_RE = re.compile(r"\s+(slow\s+[\d.]+x?|trim\s+[\d.:]+\s*-\s*[\d.:]+|repeat\s+\d+x?"
+                       r"|reversed?|backwards?)\s*$", re.I)
 HEADER_KEYS = {"length", "resolution", "upscale", "crossfade", "fps", "music", "musicorder",
                "musiccrossfade", "output"}
 
@@ -212,7 +216,7 @@ def parse_plan(path):
             continue
         # a clip line: name, then options
         line = re.sub(r"\s+#.*$", "", line)
-        opts = {"slow": 1.0, "trim": None, "repeat": 1}
+        opts = {"slow": 1.0, "trim": None, "repeat": 1, "reverse": False}
         while True:
             m = OPTION_RE.search(line)
             if not m:
@@ -220,7 +224,9 @@ def parse_plan(path):
             word = m.group(1).lower()
             nums = re.findall(r"[\d.:]+", word)
             try:
-                if word.startswith("slow"):
+                if word.startswith("rev") or word.startswith("back"):
+                    opts["reverse"] = True
+                elif word.startswith("slow"):
                     opts["slow"] = float(nums[0])
                 elif word.startswith("trim"):
                     opts["trim"] = (parse_duration(nums[0]), parse_duration(nums[1]))
@@ -335,14 +341,15 @@ def get_tools(tools_dir, mode, ask, wanted):
 FILL = "scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{H},setsar=1"
 
 
-def prep_ffmpeg(src, start, length, slow, S, out):
+def prep_ffmpeg(src, start, length, slow, S, out, reverse=False):
     W, H = S["size"]
     fps = S["fps"]
     n = int(round(length * slow * fps))
-    chain = ""
+    # (reverse after an exact trim, so the reversed clip starts at the trim's end)
+    chain = f"trim=duration={length:.4f},setpts=PTS-STARTPTS,reverse," if reverse else ""
     if slow > 1.0:
-        chain = (f"setpts={slow}*PTS,minterpolate=fps={fps}:mi_mode=mci:mc_mode=aobmc:"
-                 f"me_mode=bidir:vsbmc=1,")
+        chain += (f"setpts={slow}*PTS,minterpolate=fps={fps}:mi_mode=mci:mc_mode=aobmc:"
+                  f"me_mode=bidir:vsbmc=1,")
     chain += f"fps={fps}," + FILL.format(W=W, H=H) + ",format=yuv420p,tpad=stop_mode=clone:stop_duration=2"
     run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{start:.4f}", "-t", f"{length + 0.5:.4f}",
          "-i", src, "-an", "-vf", chain, "-frames:v", str(n), "-r", str(fps),
@@ -351,7 +358,16 @@ def prep_ffmpeg(src, start, length, slow, S, out):
     return n
 
 
-def prep_ai(src, start, length, slow, S, out, tools, tmp, info):
+def reverse_frames(d):
+    """Rename a folder of numbered frames into reverse order."""
+    names = sorted(os.listdir(d))
+    for i, name in enumerate(names):
+        os.rename(os.path.join(d, name), os.path.join(d, "r" + name))
+    for i, name in enumerate(reversed(names)):
+        os.rename(os.path.join(d, "r" + name), os.path.join(d, f"{i + 1:08d}" + os.path.splitext(name)[1]))
+
+
+def prep_ai(src, start, length, slow, S, out, tools, tmp, info, reverse=False):
     """RIFE slow motion at the clip's own size, then Real-ESRGAN upscaling,
     then a final lanczos fit to the output size."""
     W, H = S["size"]
@@ -367,6 +383,8 @@ def prep_ai(src, start, length, slow, S, out, tools, tmp, info):
              "-i", src, "-an", os.path.join(a, "%08d.png")], "extracting frames")
         if len(os.listdir(a)) < 2:
             raise RuntimeError("clip too short to slow down")
+        if reverse:
+            reverse_frames(a)
         rife = tools["rife"]
         model = os.path.join(os.path.dirname(rife), "rife-v4.6")
         run([rife, "-i", a, "-o", b, "-m", model, "-n", str(n), "-f", "%08d.png"],
@@ -376,8 +394,9 @@ def prep_ai(src, start, length, slow, S, out, tools, tmp, info):
         frames, rate = b, fps
     else:
         # no RIFE: frames at the output rate (slowed with ffmpeg's method if asked)
-        chain = (f"setpts={slow}*PTS,minterpolate=fps={fps}:mi_mode=mci:mc_mode=aobmc:"
-                 f"me_mode=bidir:vsbmc=1," if slow > 1.0 else "") + f"fps={fps}"
+        chain = (f"trim=duration={length:.4f},setpts=PTS-STARTPTS,reverse," if reverse else "")
+        chain += (f"setpts={slow}*PTS,minterpolate=fps={fps}:mi_mode=mci:mc_mode=aobmc:"
+                  f"me_mode=bidir:vsbmc=1," if slow > 1.0 else "") + f"fps={fps}"
         run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{start:.4f}", "-t", f"{length + 0.5:.4f}",
              "-i", src, "-an", "-vf", chain, "-frames:v", str(n), os.path.join(a, "%08d.png")],
             "extracting frames")
@@ -446,6 +465,65 @@ def make_piece(kind, S, out, a, b=None):
     os.replace(out + ".part", out)
 
 
+def output_path(name):
+    """A plan's output name: a bare name goes in PortalMachine's output folder."""
+    name = name.strip().strip('"')
+    if not os.path.splitext(name)[1]:
+        name += ".mp4"
+    if not os.path.dirname(name):
+        name = os.path.join(HERE, "output", name)
+    return os.path.abspath(name)
+
+
+def free_output_name(folder):
+    """<folder>.mp4, or <folder>_2.mp4, _3 ... if a video by that name exists, so
+    a new plan never overwrites an earlier finished video."""
+    base = os.path.basename(folder.rstrip("\\/")) or "video"
+    name, k = base + ".mp4", 1
+    while os.path.exists(output_path(name)):
+        k += 1
+        name = f"{base}_{k}.mp4"
+    return name
+
+
+def known_path(plan_path):
+    return os.path.splitext(plan_path)[0] + ".known"
+
+
+def read_known(plan_path):
+    try:
+        with open(known_path(plan_path), encoding="utf-8") as f:
+            return {ln.strip() for ln in f if ln.strip() and not ln.startswith("#")}
+    except OSError:
+        return None
+
+
+def write_known(plan_path, files):
+    with open(known_path(plan_path), "w", encoding="utf-8") as f:
+        f.write("# Clips the plan has seen (Enhance Clips uses this to spot newly added\n"
+                "# clips). Leave it alone; delete it to be asked about every unused clip.\n")
+        f.write("\n".join(files) + "\n")
+
+
+def start_plan(folder, plan_path, all_files, listing, ask):
+    if ask:
+        print(f"List the {len(listing)} clips in the plan in which order?")
+        print("  1  by name, as Windows Explorer sorts them (1, 2, 10 ...)")
+        print("  2  by date modified, oldest first")
+        print("  3  by date modified, newest first")
+        pick = input("Choose 1-3 [press Enter for 1]: ").strip()
+        if pick in ("2", "3"):
+            listing = sorted(listing, key=lambda f: os.path.getmtime(os.path.join(folder, f)),
+                             reverse=pick == "3")
+    name = free_output_name(folder)
+    write_starter(folder, plan_path, listing, name)
+    write_known(plan_path, all_files)
+    print(f"Wrote a new plan listing {len(listing)} clips:\n  {plan_path}")
+    print(f"The video will be saved as output\\{name}")
+    print("Edit the plan (order, slow motion, trims, reverse, music), save, and run this again.")
+    return 3                                    # tells the .bat to open the plan
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="String clips into a long video from a plan.")
     ap.add_argument("folder", help="the folder of clips")
@@ -468,24 +546,49 @@ def main(argv=None):
                     if os.path.splitext(f)[1].lower() in VIDEO_EXTS
                     and os.path.isfile(os.path.join(folder, f))), key=natural_key)
     plan_path = os.path.abspath(args.plan) if args.plan else os.path.join(folder, PLAN_NAME)
+    if not files:
+        print(f"No video clips found in {folder}")
+        return 1
     if not os.path.exists(plan_path):
-        if not files:
-            print(f"No video clips found in {folder}")
-            return 1
-        listing = files
-        if args.confirm:
-            print(f"Found {len(files)} clips. List them in the plan in which order?")
-            print("  1  by name, as Windows Explorer sorts them (1, 2, 10 ...)")
-            print("  2  by date modified, oldest first")
-            print("  3  by date modified, newest first")
-            pick = input("Choose 1-3 [press Enter for 1]: ").strip()
-            if pick in ("2", "3"):
-                listing = sorted(files, key=lambda f: os.path.getmtime(os.path.join(folder, f)),
-                                 reverse=pick == "3")
-        write_starter(folder, plan_path, listing)
-        print(f"Wrote a starter plan listing all {len(files)} clips:\n  {plan_path}")
-        print("Edit it (order, slow motion, trims, music), save, and run this again.")
-        return 3                                    # tells the .bat to open the plan
+        return start_plan(folder, plan_path, files, files, args.confirm)
+
+    # clips added to the folder since the plan was made: probably a new batch.
+    # (The plan's .known file lists every clip the plan has seen, so clips you
+    # left out on purpose don't count. Plans made before it existed fall back
+    # to the clips they use.)
+    known = read_known(plan_path)
+    if known is None:
+        _, entries0, _ = parse_plan(plan_path)
+        known = {match_clip(e["name"], files)[0] for e in entries0}
+    unlisted = [f for f in files if f not in known]
+    if unlisted and args.confirm:
+        print(f"{len(unlisted)} clip(s) in the folder aren't in your plan ({os.path.basename(plan_path)}),")
+        print(f"for example: {', '.join(unlisted[:3])}{' ...' if len(unlisted) > 3 else ''}")
+        print("  1  start a NEW plan for a new video (the current plan is kept, renamed)")
+        print("  2  add them to the end of the current plan")
+        print("  3  ignore them - make the video from the current plan")
+        pick = input("Choose 1-3 [press Enter for 1]: ").strip() or "1"
+        if pick == "1":
+            k = 1
+            while os.path.exists(os.path.splitext(plan_path)[0] + f"_{k}.txt"):
+                k += 1
+            old = os.path.splitext(plan_path)[0] + f"_{k}.txt"
+            os.replace(plan_path, old)
+            if os.path.exists(known_path(plan_path)):
+                os.replace(known_path(plan_path), known_path(old))
+            print(f"Kept the current plan as {os.path.basename(old)}.")
+            which = input(f"List 1) only the {len(unlisted)} new clips, or 2) all {len(files)} clips?"
+                          " [press Enter for 1]: ").strip()
+            return start_plan(folder, plan_path, files, files if which == "2" else unlisted, True)
+        if pick == "2":
+            with open(plan_path, "a", encoding="utf-8", newline="\r\n" if os.name == "nt" else "\n") as f:
+                f.write("\n# ---- added clips ----\n" + "\n".join(unlisted) + "\n")
+            write_known(plan_path, files)
+            print(f"Added {len(unlisted)} clips to the end of the plan. Edit it, save, and run this again.")
+            return 3
+        write_known(plan_path, files)               # 3: don't ask about these again
+    elif unlisted:
+        print(f"note       {len(unlisted)} clip(s) in the folder aren't in the plan and won't be used")
 
     S, entries, problems = parse_plan(plan_path)
     S["xf"] = int(round(S["crossfade"] * S["fps"]))
@@ -518,7 +621,8 @@ def main(argv=None):
             continue
         for _ in range(max(1, e["repeat"])):
             clips.append({"file": f, "path": path, "info": info, "start": start,
-                          "len": end - start, "slow": e["slow"], "frames": n})
+                          "len": end - start, "slow": e["slow"], "reverse": e["reverse"],
+                          "frames": n})
     if not clips:
         problems.append("no usable clips in the plan")
 
@@ -553,8 +657,10 @@ def main(argv=None):
     for k, c in enumerate(clips, 1):
         part = f"{c['start']:g}-{c['start'] + c['len']:g} s" if (c["start"] > 0 or c["len"] < c["info"]["dur"] - 0.05) else "all"
         sl = f"slow {c['slow']:g}" if c["slow"] > 1 else "normal speed"
+        if c["reverse"]:
+            sl += ", reversed"
         up = f"from {c['info']['h']}p" if c["info"]["h"] < H * 0.95 else ""
-        print(f"  {k:3d}. {c['file'][:42]:42s} {part:>11s}  {sl:12s} -> {c['frames'] / fps:5.1f} s  {up}")
+        print(f"  {k:3d}. {c['file'][:42]:42s} {part:>11s}  {sl:22s} -> {c['frames'] / fps:5.1f} s  {up}")
     if clips:
         print(f"one pass   {fmt(one_pass / fps)}" + (f"; repeats {len(order) / len(clips):.1f} times"
                                                       if len(order) > len(clips) else ""))
@@ -573,8 +679,8 @@ def main(argv=None):
         print(f"PROBLEM: {p}")
     if not clips:
         return 1
-    out = os.path.abspath(args.out or S["output"] or os.path.join(HERE, "output",
-                                                                    os.path.basename(folder) + ".mp4"))
+    out = (os.path.abspath(args.out) if args.out else output_path(S["output"]) if S["output"]
+           else output_path(os.path.basename(folder) + ".mp4"))
     print(f"output     {out}")
     # disk: the final video (at most the bitrate cap), plus the work folder:
     # prepared clips (one pass, high quality) and the encoded pieces (one pass)
@@ -619,7 +725,8 @@ def main(argv=None):
     for c in clips:
         st = os.stat(c["path"])
         key = hashlib.sha1(json.dumps([c["path"], st.st_size, int(st.st_mtime), round(c["start"], 3),
-                                       round(c["len"], 3), c["slow"], W, H, fps]).encode()).hexdigest()[:16]
+                                       round(c["len"], 3), c["slow"], W, H, fps]
+                                      + (["reverse"] if c["reverse"] else [])).encode()).hexdigest()[:16]
         c["key"] = key
         if key not in preps:
             preps[key] = None
@@ -638,15 +745,16 @@ def main(argv=None):
         part = path[:-4] + ".part.mp4"
         try:
             if needs_ai:
-                prep_ai(c["path"], c["start"], c["len"], c["slow"], S, part, tools, tmp, c["info"])
+                prep_ai(c["path"], c["start"], c["len"], c["slow"], S, part, tools, tmp, c["info"],
+                        c["reverse"])
             else:
-                prep_ffmpeg(c["path"], c["start"], c["len"], c["slow"], S, part)
+                prep_ffmpeg(c["path"], c["start"], c["len"], c["slow"], S, part, c["reverse"])
         except RuntimeError as e:
             if not needs_ai:
                 raise
             print(f"\n    AI step failed, using the standard method instead: {str(e).splitlines()[0]}")
             fallbacks.append(c["file"])
-            prep_ffmpeg(c["path"], c["start"], c["len"], c["slow"], S, part)
+            prep_ffmpeg(c["path"], c["start"], c["len"], c["slow"], S, part, c["reverse"])
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
         os.replace(part, path)

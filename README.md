@@ -130,10 +130,14 @@ pumpkin field.mp4
 ghost forest.mp4   slow 2         # half speed (slow 3 = one-third speed)
 candles.mp4        trim 2-8       # only seconds 2-8
 moon clouds.mp4    slow 1.5  repeat 2
+smoke.mp4          reverse        # plays backwards
 ```
 
 Clips play in the order listed (unlisted clips are left out; names can be
-partial). Before rendering it shows the full plan, the length and any names
+partial). New clips added to the folder later are spotted on the next run,
+which offers to start a new plan for a new video (the old plan is kept, and
+the new video gets a new name, so a finished video is never overwritten) or
+to add them to the current plan. Before rendering it shows the full plan, the length and any names
 it couldn't find. Slow motion uses RIFE, a free AI tool on the graphics card
 (downloaded on first use into `tools\`); upscaling uses a fast standard method
 unless the plan says `upscale: ai` (Real-ESRGAN: sharper, but slow at 4K).
