@@ -1,0 +1,42 @@
+ALIEN MANGROVE - HOW TO MAKE THE VIDEO
+=====================================
+
+A slow forward drift through a flooded mangrove forest at midnight,
+rendered photoreal with Blender's Cycles: glowing violet roots mirrored in
+black water, floating jellyfish creatures, fireflies, glowing algae, low
+mist and real lens depth of field. It is a 20-second seamless loop: the
+last frame flows straight into the first.
+
+
+1. ONE-TIME SETUP (skip what you already have from the kaleidoscope)
+   - PortalMachine: unzip, double-click setup.bat
+   - Blender 4.5 LTS (NOT Blender 5): https://www.blender.org/download/lts/
+   - Update your NVIDIA driver
+
+
+2. SPEED TEST (a few minutes)
+   Open  PortalMachine\weekly\2026-12-10_mangrove  and double-click
+   speed_test.bat.
+   - It should say "on the graphics card (OPTIX)".
+   - It prints seconds per frame. The 20-second clip is 480 frames at
+     24 fps: seconds per frame x 480 = the whole render.
+     (4K sharp takes about 1.8x as long, 60 fps about 2.5x as long.)
+
+
+3. RENDER
+   Double-click render.bat and answer:
+   - Length:      Enter = the 20-second clip.
+                  Type 3h (or 10m, 1h...) for a long video: the 20-second
+                  loop repeats seamlessly, and only 20 seconds are rendered,
+                  so a 3-hour video takes the same time as the clip.
+   - Resolution:  1 = 4K fast (recommended), 2 = 4K sharp, 3 = 1080p
+   - FPS:         Enter = 24 (your channel's rate), or type 60
+   - Music:       drag in a music file, or Enter for silent
+
+   Keep the laptop plugged in, set sleep to Never, keep the vents clear.
+   The video appears in  PortalMachine\output  (named mangrove_1.mp4).
+
+
+4. IF IT STOPS (power cut, crash, closed window)
+   Double-click render.bat again and press Enter at "Finish this
+   interrupted render?" - it continues where it stopped.

@@ -5,6 +5,7 @@ One custom 3D video per week, each in its own folder:
 | week | video | folder |
 | --- | --- | --- |
 | 2026-09-26 | 3D Kaleidoscope | `2026-09-26_kaleidoscope/` |
+| 2026-12-10 | Alien Mangrove (20-second photoreal loop) | `2026-12-10_mangrove/` |
 
 ## How each week works
 
