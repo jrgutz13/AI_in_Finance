@@ -188,6 +188,15 @@ after it, then joins all parts into the final MP4 — identical to what an
 uninterrupted render would have produced. `--part-length 0` disables
 part rendering if you ever want a single-pass render.
 
+## Thumbnails from a finished video
+
+Drag a finished video onto **`make_thumbnails.bat`**. It looks at a frame
+every 5 seconds through the first 40 minutes, keeps the most colourful,
+sharpest moments (crossfades and dark frames score low), at least a minute
+apart, and saves each as a 4K JPG plus a 1280x720 YouTube thumbnail (under
+2 MB), with a numbered overview sheet, in a `<video>_thumbnails` folder next
+to the video.
+
 ## Adding music to a finished video
 
 Rendered a video without music, or want a different track? Drag the video
