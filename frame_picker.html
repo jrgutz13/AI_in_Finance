@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frame Picker</title>
+<style>
+  :root { --bg:#0d0d12; --panel:#17171f; --line:#2a2a36; --text:#e8e8f0; --dim:#9a9aae; --accent:#b388ff; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text);
+               font:14px/1.4 system-ui, "Segoe UI", sans-serif; }
+  body { display:flex; flex-direction:column; }
+  header { display:flex; gap:12px; align-items:center; padding:10px 16px; background:var(--panel);
+           border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0 8px 0 0; font-weight:600; }
+  #name { color:var(--dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:40vw; }
+  #stage { flex:1; position:relative; overflow:auto; display:flex; align-items:center; justify-content:center; }
+  #stage.actual { display:block; }
+  video { max-width:100%; max-height:100%; background:#000; display:none; }
+  #stage.actual video { max-width:none; max-height:none; }
+  #drop { text-align:center; color:var(--dim); border:2px dashed var(--line); border-radius:12px;
+          padding:48px 32px; max-width:560px; margin:16px; }
+  #drop b { color:var(--text); }
+  #stage.over #drop { border-color:var(--accent); color:var(--text); }
+  footer { background:var(--panel); border-top:1px solid var(--line); padding:10px 16px 12px; }
+  #scrub { width:100%; accent-color:var(--accent); }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:8px; }
+  button, label.btn { background:#24242f; color:var(--text); border:1px solid var(--line); border-radius:6px;
+                      padding:6px 10px; font:inherit; cursor:pointer; }
+  button:hover, label.btn:hover { border-color:var(--accent); }
+  button.save { background:#3a2a5c; border-color:#5b3f99; }
+  button:disabled { opacity:.4; cursor:default; }
+  #time { font-variant-numeric:tabular-nums; min-width:220px; }
+  .spacer { flex:1; }
+  input[type=number] { width:56px; background:#0f0f16; color:var(--text); border:1px solid var(--line);
+                       border-radius:6px; padding:5px; font:inherit; }
+  #msg { color:var(--dim); margin-left:4px; }
+  .keys { color:var(--dim); font-size:12px; }
+  kbd { background:#24242f; border:1px solid var(--line); border-radius:4px; padding:0 4px; font:inherit; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Frame Picker</h1>
+  <label class="btn">Open video…<input id="file" type="file" accept="video/*" hidden></label>
+  <span id="name"></span>
+  <span class="spacer"></span>
+  <label title="Show the frame pixel for pixel, to check sharpness">
+    <input id="actual" type="checkbox"> 100% view</label>
+  <label title="Your video's frame rate (PortalMachine videos are 24)">fps
+    <input id="fps" type="number" value="24" min="1" max="120"></label>
+</header>
+
+<div id="stage">
+  <div id="drop"><b>Drag your video here</b>, or click <b>Open video…</b><br><br>
+    Step through it frame by frame, then save the frame you like at full resolution.
+    The video stays on your computer; nothing is uploaded.</div>
+  <video id="v" preload="auto" muted playsinline></video>
+</div>
+
+<footer>
+  <input id="scrub" type="range" min="0" max="0" value="0" step="1" disabled>
+  <div class="row">
+    <button id="back10" disabled title="Shift+Page Up">&laquo; 10 s</button>
+    <button id="back1s" disabled title="Shift+Left">&lsaquo; 1 s</button>
+    <button id="prev" disabled title="Left arrow">&lsaquo; frame</button>
+    <button id="play" disabled title="Space">Play</button>
+    <button id="next" disabled title="Right arrow">frame &rsaquo;</button>
+    <button id="fwd1s" disabled title="Shift+Right">1 s &rsaquo;</button>
+    <button id="fwd10" disabled title="Page Down">10 s &raquo;</button>
+    <span id="time">–</span>
+    <span class="spacer"></span>
+    <button class="save" id="save4k" disabled title="S">Save full-size JPG</button>
+    <button class="save" id="savePng" disabled>Save PNG (lossless)</button>
+    <button class="save" id="saveThumb" disabled title="T">Save 1280×720 thumbnail</button>
+  </div>
+  <div class="row keys">
+    <span><kbd>←</kbd>/<kbd>→</kbd> one frame</span>
+    <span><kbd>Shift</kbd>+<kbd>←</kbd>/<kbd>→</kbd> one second</span>
+    <span><kbd>PgUp</kbd>/<kbd>PgDn</kbd> ten seconds</span>
+    <span><kbd>Space</kbd> play / pause</span>
+    <span><kbd>S</kbd> save full size</span>
+    <span><kbd>T</kbd> save thumbnail</span>
+    <span id="msg"></span>
+  </div>
+</footer>
+
+<script>
+const $ = id => document.getElementById(id);
+const v = $("v"), scrub = $("scrub"), stage = $("stage");
+let base = "frame", url = null, frames = 0, current = 0, busy = false;
+
+const fps = () => Math.max(1, +$("fps").value || 24);
+const stamp = n => {
+  const s = Math.floor(n / fps());
+  return `${Math.floor(s / 3600)}h${String(Math.floor(s % 3600 / 60)).padStart(2, "0")}m${String(s % 60).padStart(2, "0")}s`;
+};
+function showTime() {
+  const s = current / fps();
+  const hms = `${Math.floor(s / 3600)}:${String(Math.floor(s % 3600 / 60)).padStart(2, "0")}:${(s % 60).toFixed(2).padStart(5, "0")}`;
+  $("time").textContent = `${hms}   frame ${current.toLocaleString()} / ${(frames - 1).toLocaleString()}`;
+  scrub.value = current;
+}
+
+function open(file) {
+  if (!file) return;
+  if (url) URL.revokeObjectURL(url);
+  url = URL.createObjectURL(file);
+  base = file.name.replace(/\.[^.]+$/, "");
+  $("name").textContent = file.name;
+  $("msg").textContent = "Loading…";
+  v.src = url;
+}
+v.addEventListener("loadedmetadata", () => {
+  frames = Math.max(1, Math.floor(v.duration * fps()));
+  scrub.max = frames - 1;
+  $("drop").style.display = "none";
+  v.style.display = "block";
+  document.querySelectorAll("button, #scrub").forEach(b => b.disabled = false);
+  $("msg").textContent = `${v.videoWidth}×${v.videoHeight}`;
+  go(0);
+});
+v.addEventListener("error", () => {
+  $("msg").textContent = "This browser can't play that video. Open this page in Chrome or Edge.";
+});
+
+// show frame n: aim at the middle of the frame so rounding never lands on its neighbour
+function go(n) {
+  current = Math.min(frames - 1, Math.max(0, Math.round(n)));
+  showTime();
+  if (!v.paused) v.pause();
+  v.currentTime = (current + 0.5) / fps();
+}
+const step = d => go(current + d);
+v.addEventListener("timeupdate", () => {
+  if (!v.paused) { current = Math.min(frames - 1, Math.floor(v.currentTime * fps())); showTime(); }
+});
+
+$("file").addEventListener("change", e => open(e.target.files[0]));
+["dragenter", "dragover"].forEach(t => stage.addEventListener(t, e => { e.preventDefault(); stage.classList.add("over"); }));
+["dragleave", "drop"].forEach(t => stage.addEventListener(t, e => { e.preventDefault(); stage.classList.remove("over"); }));
+stage.addEventListener("drop", e => open(e.dataTransfer.files[0]));
+scrub.addEventListener("input", () => go(+scrub.value));
+$("prev").onclick = () => step(-1);
+$("next").onclick = () => step(1);
+$("back1s").onclick = () => step(-fps());
+$("fwd1s").onclick = () => step(fps());
+$("back10").onclick = () => step(-10 * fps());
+$("fwd10").onclick = () => step(10 * fps());
+$("play").onclick = () => {
+  if (v.paused) { v.play(); $("play").textContent = "Pause"; }
+  else { v.pause(); $("play").textContent = "Play"; go(Math.floor(v.currentTime * fps())); }
+};
+$("actual").onchange = e => stage.classList.toggle("actual", e.target.checked);
+$("fps").onchange = () => { if (v.duration) { frames = Math.max(1, Math.floor(v.duration * fps())); scrub.max = frames - 1; go(current); } };
+
+document.addEventListener("keydown", e => {
+  if (!frames || e.target.tagName === "INPUT" && e.target.type === "number") return;
+  const k = e.key;
+  if (k === "ArrowRight") step(e.shiftKey ? fps() : 1);
+  else if (k === "ArrowLeft") step(e.shiftKey ? -fps() : -1);
+  else if (k === "PageDown") step(10 * fps());
+  else if (k === "PageUp") step(-10 * fps());
+  else if (k === " ") $("play").click();
+  else if (k === "s" || k === "S") save("full", "jpg");
+  else if (k === "t" || k === "T") save("thumb", "jpg");
+  else return;
+  e.preventDefault();
+});
+
+// saving: the frame exactly as decoded, at the video's own size (or 1280x720)
+const waitSeek = () => v.seeking ? new Promise(r => v.addEventListener("seeked", r, { once: true })) : Promise.resolve();
+const toBlob = (c, type, q) => new Promise(r => c.toBlob(r, type, q));
+async function save(kind, fmt) {
+  if (!frames || busy) return;
+  busy = true;
+  try {
+    if (!v.paused) { v.pause(); $("play").textContent = "Play"; go(Math.floor(v.currentTime * fps())); }
+    await waitSeek();
+    const thumb = kind === "thumb";
+    const W = thumb ? 1280 : v.videoWidth, H = thumb ? 720 : v.videoHeight;
+    const c = document.createElement("canvas");
+    c.width = W; c.height = H;
+    const g = c.getContext("2d");
+    g.imageSmoothingQuality = "high";
+    // fill the frame without distortion (crops a sliver if the shape differs)
+    const s = Math.max(W / v.videoWidth, H / v.videoHeight);
+    const dw = v.videoWidth * s, dh = v.videoHeight * s;
+    g.drawImage(v, (W - dw) / 2, (H - dh) / 2, dw, dh);
+    let blob, q = 0.95;
+    if (fmt === "png") blob = await toBlob(c, "image/png");
+    else {
+      blob = await toBlob(c, "image/jpeg", q);
+      while (thumb && blob.size > 1.9e6 && q > 0.5) {     // YouTube's thumbnail limit is 2 MB
+        q -= 0.1;
+        blob = await toBlob(c, "image/jpeg", q);
+      }
+    }
+    const label = thumb ? "thumbnail_1280x720" : `${W}x${H}`;
+    const name = `${base}_${stamp(current)}_f${current}_${label}.${fmt}`;
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    $("msg").textContent = `Saved ${name} (${(blob.size / 1e6).toFixed(1)} MB) to your Downloads folder`;
+  } finally { busy = false; }
+}
+$("save4k").onclick = () => save("full", "jpg");
+$("savePng").onclick = () => save("full", "png");
+$("saveThumb").onclick = () => save("thumb", "jpg");
+window.__test = { go, save, state: () => ({ current, frames, w: v.videoWidth, h: v.videoHeight }) };
+</script>
+</body>
+</html>

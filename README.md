@@ -188,6 +188,16 @@ after it, then joins all parts into the final MP4 — identical to what an
 uninterrupted render would have produced. `--part-length 0` disables
 part rendering if you ever want a single-pass render.
 
+## Picking a frame by hand
+
+Double-click **`frame_picker.bat`** (it opens `frame_picker.html` in Chrome
+or Edge), then drag a finished video into the page. Scrub, step frame by
+frame (arrow keys; Shift+arrow = 1 s; PgUp/PgDn = 10 s; Space = play), and
+save the frame you like: **full-size JPG** (4K for a 4K video), **PNG**
+(lossless) or a **1280x720 thumbnail** kept under YouTube's 2 MB limit.
+Files go to your Downloads folder, named with the time and frame number.
+The video stays on your computer; nothing is uploaded.
+
 ## Thumbnails from a finished video
 
 Drag a finished video onto **`make_thumbnails.bat`**. It looks at a frame
