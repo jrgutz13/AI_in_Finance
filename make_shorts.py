@@ -2,9 +2,9 @@
 """Cut vertical (9:16) YouTube Shorts out of a long video and lay a guided
 breathing animation over them, in the style of meditatewithfractals.com: a
 circle that grows as you breathe in, holds, and shrinks as you breathe out,
-with INHALE / HOLD / EXHALE inside it, a seconds count and a short hint.
+with INHALE / HOLD / EXHALE inside it.
 
-    python make_shorts.py "C:\\path\\long video.mp4" [--count 10]
+    python make_shorts.py "C:\\path\\long video.mp4" [--count 10] [--music song.mp3]
 
 Half the Shorts guide 4-7-8 breathing (in 4 s, hold 7 s, out 8 s: 9 rounds,
 2:51) and half box breathing (in 4, hold 4, out 4, hold 4: 11 rounds, 2:56),
@@ -13,8 +13,12 @@ alternating. Each ends exactly at the end of a round, under 3 minutes.
 Footage: the long video from Enhance Clips is one sequence repeated, so the
 tool first finds how long that sequence is (from the keyframes, in about a
 minute) and spreads the Shorts across it, so they don't show the same
-footage. The centre of the frame is used (a 16:9 video cropped to 9:16),
-with the video's own music, faded in and out.
+footage. The centre of the frame is used (a 16:9 video cropped to 9:16).
+
+Music: the video's own sound by default. --music takes a song, which every
+Short uses from its start, or a folder of songs, which the Shorts take in
+turn (Short 1 the first song, Short 2 the second ...). A song shorter than
+the Short repeats. Faded in and out either way.
 
 Saved in output\\<video name>_shorts\\ as  01_4-7-8_breathing.mp4 ...
 """
@@ -111,27 +115,14 @@ class Overlay:
         img[..., :3] = col * (ring * op + glow * (1 - ring))[..., None]
         img[..., 3] = a + inner * (1 - a)
 
-        # title and subtitle at the top
-        self.put(img, self.p["title"], W / 2, 80, 0.95)
-        self.put(img, "sub", W / 2, 150, 0.75)
-
-        # label, count and hint: the old one fades out as the new one fades in
+        # the label: the old one fades out as the new one fades in
         i, tau = self.phase_at(t)
         phases = self.p["phases"]
-        lab, d, hint, _ = phases[i]
+        lab = phases[i][0]
         new_a = min(max((tau - 0.35) / 0.3, 0), 1)
         if tau < 0.3:
-            plab, _, phint, _ = phases[i - 1]
-            old_a = 1 - tau / 0.3
-            self.put(img, plab, W / 2, CY - 18, old_a * op)
-            self.put(img, phint, W / 2, CY + R0 * 1.5 + 80, old_a * 0.85)
-        self.put(img, lab, W / 2, CY - 18, new_a * min(1, op + 0.1))
-        self.put(img, hint, W / 2, CY + R0 * 1.5 + 80, new_a * 0.85)
-        sec = int(tau)
-        frac = tau - sec
-        dig = d - sec
-        da = min(1.0, frac / 0.15, (1 - frac) / 0.15) * 0.72
-        self.put(img, f"d{dig}", W / 2, CY + 52, da)
+            self.put(img, phases[i - 1][0], W / 2, CY, (1 - tau / 0.3) * min(1, op + 0.1))
+        self.put(img, lab, W / 2, CY, new_a * min(1, op + 0.1))
 
         a = img[..., 3:4]
         rgb = np.where(a > 1e-5, img[..., :3] / np.maximum(a, 1e-5), 0)   # straight alpha
@@ -198,16 +189,19 @@ def sequence_length(path, look=2700.0):
     return float(best) if counts.max() >= len(lags) * 0.5 else None
 
 
-def encode_short(video, start, length, cycle_mov, out, has_audio, xpos=0.5):
+def encode_short(video, start, length, cycle_mov, out, has_audio, xpos=0.5, music=None):
     fade_out = length - 1.5
     vf = (f"[0:v]crop=ih*9/16:ih:(iw-ih*9/16)*{xpos:.3f}:0,scale={W}:{H}:flags=lanczos,fps={FPS},setsar=1[b];"
           f"[1:v]format=rgba,fade=t=in:st=0:d=1.5:alpha=1,fade=t=out:st={length - 2.5:.3f}:d=1.5:alpha=1[o];"
           f"[b][o]overlay=0:{OY}:shortest=0:eof_action=pass,"
           f"fade=t=in:st=0:d=1,fade=t=out:st={fade_out:.3f}:d=1.5,format=yuv420p[v]")
     cmd = ["ffmpeg", "-y", "-v", "error", "-stats", "-ss", f"{start:.3f}", "-t", f"{length:.3f}", "-i", video,
-           "-stream_loop", "-1", "-i", cycle_mov, "-filter_complex", vf, "-map", "[v]"]
-    if has_audio:
-        cmd += ["-map", "0:a:0", "-af", f"afade=t=in:st=0:d=1.5,afade=t=out:st={fade_out:.3f}:d=1.5",
+           "-stream_loop", "-1", "-i", cycle_mov]
+    if music:
+        cmd += ["-stream_loop", "-1", "-i", music]
+    cmd += ["-filter_complex", vf, "-map", "[v]"]
+    if music or has_audio:
+        cmd += ["-map", "2:a:0" if music else "0:a:0", "-af", f"afade=t=in:st=0:d=1.5,afade=t=out:st={fade_out:.3f}:d=1.5",
                 "-c:a", "aac", "-b:a", "192k"]
     # quality 18 with a 12 Mbit/s ceiling: well above what YouTube keeps, and
     # a 3-minute Short stays under ~270 MB even on very busy footage
@@ -228,6 +222,7 @@ def main(argv=None):
     ap.add_argument("video")
     ap.add_argument("--count", type=int, default=10)
     ap.add_argument("--out", default=None, help="folder for the Shorts")
+    ap.add_argument("--music", default=None, help="a song, or a folder of songs, instead of the video's sound")
     ap.add_argument("--only", type=int, default=None, help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
     if not os.path.isfile(args.video):
@@ -237,6 +232,18 @@ def main(argv=None):
         print("ffmpeg not found. Run setup.bat in the PortalMachine folder first.")
         return 1
 
+    songs = []
+    if args.music:
+        m = args.music.strip().strip('"')
+        if os.path.isdir(m):
+            key = lambda f: [int(x) if x.isdigit() else x.lower() for x in re.split(r"(\d+)", f)]  # noqa: E731
+            songs = [os.path.join(m, f) for f in sorted(os.listdir(m), key=key)
+                     if f.lower().endswith((".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg"))]
+        elif os.path.isfile(m):
+            songs = [m]
+        if not songs:
+            print(f"Music not found: {m}")
+            return 1
     name = os.path.splitext(os.path.basename(args.video))[0]
     out_dir = args.out or os.path.join(HERE, "output", f"{name}_shorts")
     os.makedirs(out_dir, exist_ok=True)
@@ -279,7 +286,10 @@ def main(argv=None):
             continue
         print(f"[{n}/{len(plan)}] {os.path.basename(out)}: footage from {fmt(start)} to "
               f"{fmt(start + length)}, {length // 60}:{length % 60:02d} long")
-        encode_short(args.video, start, length, cycles[k], out, has_audio, xpos)
+        song = songs[(n - 1) % len(songs)] if songs else None
+        if song:
+            print(f"           music: {os.path.basename(song)}")
+        encode_short(args.video, start, length, cycles[k], out, has_audio, xpos, song)
     for mov in cycles.values():
         os.remove(mov)
     print(f"\ndone       {len(plan)} Shorts in {out_dir}")

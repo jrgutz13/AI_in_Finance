@@ -20,7 +20,16 @@ set "N="
 set /p N="How many Shorts? [press Enter for 10]: "
 if "%N%"=="" set N=10
 
+set "MUSIC="
+set /p MUSIC="Music: drag a song (or a folder of songs) here, or press Enter to keep the video's own music: "
+if defined MUSIC set "MUSIC=%MUSIC:"=%"
+
+if "%MUSIC%"=="" goto :own_music
+%PY% make_shorts.py "%VID%" --count %N% --music "%MUSIC%"
+goto :check
+:own_music
 %PY% make_shorts.py "%VID%" --count %N%
+:check
 if errorlevel 1 goto :failed
 for %%F in ("%VID%") do set "SHORTS=%~dp0output\%%~nF_shorts"
 echo.

@@ -195,9 +195,10 @@ It makes vertical 1080x1920 Shorts under 3 minutes, alternating **4-7-8
 breathing** (9 rounds, 2:51) and **box breathing** (11 rounds, 2:56), with a
 breathing guide in the meditatewithfractals.com style laid over the footage:
 a circle that grows as you breathe in, holds, and shrinks as you breathe out,
-INHALE / HOLD / EXHALE inside it, a seconds count, and a short hint
-("in through your nose" ...). Each Short ends at the end of a round and
-keeps the video's music, faded in and out. The tool finds how long the
+with INHALE / HOLD / EXHALE inside it (the video's title says which technique
+it is). Each Short ends at the end of a round. Music: the video's own sound,
+or drag in a song (every Short uses it from the start) or a folder of songs
+(the Shorts take them in turn); faded in and out either way. The tool finds how long the
 video's repeating clip sequence is and spreads the Shorts across it; if the
 sequence is too short for all of them, overlapping Shorts use different
 parts of the frame (left / centre / right). Saved in
