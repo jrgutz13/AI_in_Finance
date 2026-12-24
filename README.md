@@ -188,6 +188,25 @@ after it, then joins all parts into the final MP4 — identical to what an
 uninterrupted render would have produced. `--part-length 0` disables
 part rendering if you ever want a single-pass render.
 
+## Breathing-guide YouTube Shorts from a long video
+
+Drag a finished long video onto **`make_shorts.bat`** (Enter = 10 Shorts).
+It makes vertical 1080x1920 Shorts under 3 minutes, alternating **4-7-8
+breathing** (9 rounds, 2:51) and **box breathing** (11 rounds, 2:56), with a
+breathing guide in the meditatewithfractals.com style laid over the footage:
+a circle that grows as you breathe in, holds, and shrinks as you breathe out,
+INHALE / HOLD / EXHALE inside it, a seconds count, and a short hint
+("in through your nose" ...). Each Short ends at the end of a round and
+keeps the video's music, faded in and out. The tool finds how long the
+video's repeating clip sequence is and spreads the Shorts across it; if the
+sequence is too short for all of them, overlapping Shorts use different
+parts of the frame (left / centre / right). Saved in
+`output\<video>_shorts\`; run it again after a stop and finished Shorts
+are kept.
+
+The text is pre-rendered (Inter, SIL Open Font License) into
+`shorts_assets/breath_text.npz` by `shorts_assets/build_breath_assets.py`.
+
 ## Picking a frame by hand
 
 Double-click **`frame_picker.bat`** (it opens `frame_picker.html` in Chrome
