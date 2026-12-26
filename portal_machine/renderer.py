@@ -135,12 +135,12 @@ void main() {
 # lens and film, for scenes marked cinematic: they output linear light with no
 # upper limit, and this pass turns it into a picture the way a camera would.
 # Bloom is real light spill gathered from ever blurrier copies of the frame.
-_LENS = """
+_BLOOM = """
 #version 330
 uniform sampler2D texH;         // linear HDR frame, with mipmaps
-uniform float u_frame;
 in vec2 v_uv;
-out vec4 fragColor;
+layout(location = 0) out vec4 fragColor;
+layout(location = 1) out vec4 outNear;
 vec3 soft(vec2 uv, float lod) {             // smooth (tent-filtered) blurry copy
     vec2 e = exp2(lod) / vec2(textureSize(texH, 0));
     vec3 c = textureLod(texH, uv, lod).rgb * 4.0;
@@ -150,6 +150,22 @@ vec3 soft(vec2 uv, float lod) {             // smooth (tent-filtered) blurry cop
        + textureLod(texH, uv + vec2(e.x, -e.y), lod).rgb + textureLod(texH, uv + vec2(-e.x, e.y), lod).rgb;
     return c / 16.0;
 }
+void main() {
+    // same bloom size on screen at every resolution
+    float L = log2(float(textureSize(texH, 0).y) / 1080.0);
+    fragColor = vec4(soft(v_uv, 2.0 + L) * 0.20 + soft(v_uv, 3.0 + L) * 0.20 + soft(v_uv, 4.0 + L) * 0.20
+                   + soft(v_uv, 5.0 + L) * 0.18 + soft(v_uv, 6.0 + L) * 0.14 + soft(v_uv, 7.0 + L) * 0.08, 1.0);
+    outNear = vec4(soft(v_uv, 1.6), 1.0);
+}
+"""
+_LENS = """
+#version 330
+uniform sampler2D texH;         // linear HDR frame, with mipmaps
+uniform sampler2D texBloom;     // its bloom, at quarter size (it is a blur anyway)
+uniform sampler2D texNear;      // a slightly blurred copy, for sharpening
+uniform float u_frame;
+in vec2 v_uv;
+out vec4 fragColor;
 vec3 aces(vec3 x) { return clamp(x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
 float h21(vec2 p) {
     vec3 q = fract(vec3(p.xyx) * 0.1031);
@@ -170,10 +186,10 @@ void main() {
         col += vec3(textureLod(texH, o + ca, 0.0).r, textureLod(texH, o, 0.0).g,
                     textureLod(texH, o - ca, 0.0).b) / 9.0;
     }
-    // same bloom size on screen at every resolution
-    float L = log2(float(textureSize(texH, 0).y) / 1080.0);
-    vec3 b = soft(v_uv, 2.0 + L) * 0.20 + soft(v_uv, 3.0 + L) * 0.20 + soft(v_uv, 4.0 + L) * 0.20
-           + soft(v_uv, 5.0 + L) * 0.18 + soft(v_uv, 6.0 + L) * 0.14 + soft(v_uv, 7.0 + L) * 0.08;
+    // sharpen: bring back the crispness the averaging and enlarging take away
+    vec3 near = texture(texNear, v_uv).rgb;
+    col = clamp(col + (col - near) * 0.95, col * 0.6, col * 1.5);
+    vec3 b = texture(texBloom, v_uv).rgb;
     col = mix(col, b, 0.24) + b * 0.10;
     col *= 1.0 - 0.38 * smoothstep(0.15, 1.05, r2);
     col = pow(aces(col), vec3(1.0 / 2.2));
@@ -242,7 +258,19 @@ class Renderer:
             self.texH.repeat_x = self.texH.repeat_y = False
             self.fboH = self.ctx.framebuffer(color_attachments=[self.texH])
             self.lens = self.ctx.program(vertex_shader=_VERTEX, fragment_shader=_LENS)
-            self.lens["texH"] = 0
+            self.lens["texH"], self.lens["texBloom"], self.lens["texNear"] = 0, 1, 2
+            bw, bh = max(1, self.sizeH[0] // 4), max(1, self.sizeH[1] // 4)
+            small = []
+            for _ in range(2):
+                tex = self.ctx.texture((bw, bh), 4, dtype="f2")
+                tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
+                tex.repeat_x = tex.repeat_y = False
+                small.append(tex)
+            self.texBloom, self.texNear = small
+            self.fboBloom = self.ctx.framebuffer(color_attachments=small)
+            self.bloom = self.ctx.program(vertex_shader=_VERTEX, fragment_shader=_BLOOM)
+            self.bloom["texH"] = 0
+            self.vao_bloom = self.ctx.vertex_array(self.bloom, [(self._vbo, "2f", "in_pos")])
             self.vao_lens = self.ctx.vertex_array(self.lens, [(self._vbo, "2f", "in_pos")])
 
         self.composite = self.ctx.program(vertex_shader=_VERTEX, fragment_shader=_COMPOSITE)
@@ -311,7 +339,7 @@ class Renderer:
         self._guard_i = 0
 
     def _draw_scene(self, fbo, scene, params, palette, local_time,
-                    continuous=False):
+                    continuous=False, loop=0.0):
         prog = self.programs[scene]
         cine = SCENES[scene].cinematic
         rw, rh = self.sizeH if cine else (self.width, self.height)
@@ -330,6 +358,8 @@ class Renderer:
                     value *= self.speed_scale
                 prog["u_" + key] = value
         # only some shaders declare u_continuous; ignore where it's absent
+        if "u_loop" in prog:
+            prog["u_loop"] = loop
         if "u_continuous" in prog:
             prog["u_continuous"] = 1.0 if continuous else 0.0
         if self.noise3d is not None:
@@ -339,6 +369,10 @@ class Renderer:
             self.vaos[scene].render()
             self.texH.build_mipmaps()
             self.texH.use(0)
+            self.fboBloom.use()
+            self.vao_bloom.render()
+            self.texBloom.use(1)
+            self.texNear.use(2)
             self.lens["u_frame"] = float(int(round(local_time * 24.0)) % 100000)
             fbo.use()
             self.vao_lens.render()
@@ -395,7 +429,7 @@ class Renderer:
     def render_continuous(self, track, t):
         params, palette = track.eval(t)
         self._draw_scene(self.fboA, track.scene, params, palette,
-                         t + track.phase0, continuous=True)
+                         t + track.phase0, continuous=True, loop=track.loop)
         return self._composite(0.0, False)
 
 

@@ -96,6 +96,14 @@ real 3D volume of gas, and a lens pass adds bloom, a film tone curve and
 grain. Above 1440p it is computed at 2/3 size and enlarged (add `--sharp` to
 compute every pixel, over twice as slow). It is left out of the mix.
 
+With `--loop 1h` (what `make_video.bat` uses) it renders one hour whose last
+frame flows exactly into its first, and repeats it to fill `--duration`: a
+3-hour video takes the render time of one hour. Shorter videos ignore it.
+
+On a laptop with two graphics chips, double-click `use_graphics_card.bat`
+once so Windows runs Python on the fast one. Every render prints which chip
+it is using (`graphics ...`).
+
 All traveling scenes fly FORWARD (into the screen / toward the viewer), and
 the infinite-zoom scenes use periodic/bounded math, so they can run
 for hours without ever repeating or degrading.

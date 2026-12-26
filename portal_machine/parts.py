@@ -13,6 +13,7 @@ bit-identical to what an uninterrupted one would have produced."""
 
 import glob
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -24,6 +25,11 @@ MANIFEST = "manifest.json"
 
 def parts_dir_for(out_path):
     return out_path.rsplit(".", 1)[0] + "_parts"
+
+
+def rendered_length(settings):
+    """Seconds actually rendered: one loop of a looping video, else all of it."""
+    return settings.get("loop") or settings["duration"]
 
 
 def plan_parts(duration, part_length):
@@ -62,7 +68,7 @@ def render_parts(renderer, frame_fn, settings, done_cb=None):
     out = settings["out"]
     pdir = parts_dir_for(out)
     os.makedirs(pdir, exist_ok=True)
-    spans = plan_parts(settings["duration"], settings["part_length"])
+    spans = plan_parts(rendered_length(settings), settings["part_length"] or 600.0)
     try:
         _, done = load_manifest(pdir)
     except FileNotFoundError:
@@ -90,11 +96,14 @@ def join_parts(settings):
     removes the parts folder."""
     out = settings["out"]
     pdir = parts_dir_for(out)
-    spans = plan_parts(settings["duration"], settings["part_length"])
+    spans = plan_parts(rendered_length(settings), settings["part_length"] or 600.0)
     listfile = os.path.join(pdir, "list.txt")
+    # a looping video plays its parts through again until it is full length
+    repeats = math.ceil(settings["duration"] / rendered_length(settings) - 1e-9)
     with open(listfile, "w") as f:
-        for i in range(len(spans)):
-            f.write(f"file 'part_{i:05d}.ts'\n")
+        for _ in range(repeats):
+            for i in range(len(spans)):
+                f.write(f"file 'part_{i:05d}.ts'\n")
 
     audio = settings.get("audio")
     cmd = ["ffmpeg", "-y", "-loglevel", "error",
@@ -111,7 +120,7 @@ def join_parts(settings):
     # (it only helps direct progressive playback; YouTube re-encodes anyway).
     parts_bytes = sum(
         os.path.getsize(os.path.join(pdir, f"part_{i:05d}.ts"))
-        for i in range(len(spans)))
+        for i in range(len(spans))) * repeats
     free = shutil.disk_usage(os.path.dirname(os.path.abspath(out)) or ".").free
     if free > parts_bytes * 2.4:
         cmd += ["-movflags", "+faststart"]

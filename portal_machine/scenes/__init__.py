@@ -29,6 +29,8 @@ class SceneDef:
     # cinematic scenes output linear HDR light; the renderer's lens pass adds
     # bloom, a film tone curve, vignette and grain
     cinematic: bool = False
+    # the scene can repeat exactly after --loop seconds (reads u_loop)
+    loopable: bool = False
 
     def source(self):
         with open(os.path.join(_HERE, self.name + ".glsl")) as f:
@@ -285,6 +287,7 @@ SCENES = {
             p4=(0.0, 1.0),         # where in the color journey the video starts
             locked=("p4",),        # offsets the color clock
             cinematic=True,
+            loopable=True,
         ),
     ]
 }

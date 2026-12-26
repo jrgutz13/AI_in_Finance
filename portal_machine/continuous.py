@@ -45,8 +45,9 @@ class ContinuousTrack:
     """A single evolving scene spanning the whole video."""
 
     def __init__(self, scene_name, duration, rng,
-                 wp_min=30.0, wp_max=50.0):
+                 wp_min=30.0, wp_max=50.0, loop=False):
         self.scene = scene_name
+        self.loop = float(duration) if loop else 0.0
         scene = SCENES[scene_name]
 
         # locked params: drawn once, constant for the entire video
@@ -70,6 +71,11 @@ class ContinuousTrack:
         t = 0.0
         while t < duration:
             t += rng.uniform(wp_min, wp_max)
+            if loop and t > duration - wp_min * 0.7:
+                # a looping video drifts back to exactly where it began
+                first = self.waypoints[0]
+                self.waypoints.append(Waypoint(duration, first.free, first.palette))
+                break
             draw = scene.random_params(rng)
             a, b, _, d = random_palette(rng)
             self.waypoints.append(Waypoint(

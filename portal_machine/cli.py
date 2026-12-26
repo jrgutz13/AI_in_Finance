@@ -9,7 +9,8 @@ import subprocess
 import sys
 
 from .continuous import ContinuousTrack
-from .parts import find_unfinished, join_parts, load_manifest, render_parts
+from .parts import (find_unfinished, join_parts, load_manifest, render_parts,
+                    rendered_length)
 from .renderer import Renderer, auto_maxrate_mbps, encode
 from .scenes import SCENES
 from .sequencer import build_timeline
@@ -113,6 +114,9 @@ def main(argv=None):
     ap.add_argument("--flash-guard", action="store_true",
                     help="extra safety net: smooth any rapid large-area flicker while "
                          "rendering (can soften fast-moving glows; off by default)")
+    ap.add_argument("--loop", type=parse_duration, default=None, metavar="LENGTH",
+                    help="living_wormhole: render a seamless loop of this length (e.g. 1h) "
+                         "and repeat it to fill --duration")
     ap.add_argument("--sharp", action="store_true",
                     help="living_wormhole above 1440p: compute every pixel instead of "
                          "2/3 size enlarged (over twice as slow)")
@@ -146,7 +150,7 @@ def main(argv=None):
             print("No interrupted render found.")
             return 1
         settings, done = load_manifest(pdir)
-        total_parts = -(-settings["duration"] // settings["part_length"])
+        total_parts = -(-rendered_length(settings) // settings["part_length"])
         print(f"Interrupted render found: {settings['out']}")
         print(f"  {settings['width']}x{settings['height']} @ {settings['fps']} fps, "
               f"{fmt_ts(settings['duration'])}, seed {settings['seed']}")
@@ -178,6 +182,15 @@ def main(argv=None):
     if continuous and len(unique) != 1:
         ap.error("--continuous needs exactly one --scenes style")
 
+    loop = args.loop
+    if loop:
+        if not continuous or not SCENES[unique[0]].loopable:
+            ap.error("--loop works with these styles: "
+                     + ", ".join(n for n, d in SCENES.items() if d.loopable))
+        loop = round(loop * args.fps) / args.fps
+        if loop >= args.duration:
+            loop = None                 # shorter than one loop: nothing to repeat
+
     w, h = args.resolution
     if args.codec == "auto":
         args.codec = "h264_nvenc" if nvenc_works() else "libx264"
@@ -201,6 +214,7 @@ def main(argv=None):
         "speed_scale": args.speed_scale,
         "flash_guard": args.flash_guard,
         "sharp": args.sharp,
+        "loop": loop,
     }
     return run(settings, still=args.still, ignore_space=args.ignore_space)
 
@@ -224,7 +238,8 @@ def run(settings, still=None, ignore_space=False, resuming=False):
     rng = random.Random(seed)
     clips = None
     if settings["continuous"]:
-        track = ContinuousTrack(unique[0], duration, rng)
+        track = ContinuousTrack(unique[0], rendered_length(settings), rng,
+                                loop=bool(settings.get("loop")))
         frame_fn = lambda t: renderer.render_continuous(track, t)
         mode_desc = f"continuous {SCENES[unique[0]].title}"
     else:
@@ -239,6 +254,9 @@ def run(settings, still=None, ignore_space=False, resuming=False):
     if not resuming:
         print(f"seed       {seed}")
         print(f"video      {w}x{h} @ {fps} fps, {fmt_ts(duration)}, {mode_desc}")
+        if settings.get("loop"):
+            print(f"loop       {fmt_ts(settings['loop'])} is rendered, then repeated seamlessly "
+                  f"to {fmt_ts(duration)}")
         print(f"output     {out}")
 
     # worst-case size from the bitrate ceiling; real files usually land at
@@ -269,6 +287,13 @@ def run(settings, still=None, ignore_space=False, resuming=False):
                         flash_guard=settings.get("flash_guard", False),
                         sharp=settings.get("sharp", False))
 
+    gpu = renderer.ctx.info.get("GL_RENDERER", "unknown")
+    print(f"graphics   {gpu}")
+    if os.name == "nt" and not any(k in gpu for k in ("NVIDIA", "GeForce", "Radeon RX", "Arc")):
+        print("           This looks like the slower built-in graphics chip. If this computer")
+        print("           has a graphics card, close this window, double-click")
+        print("           use_graphics_card.bat once, then start the video again.")
+
     if still is not None:
         png = out.rsplit(".", 1)[0] + f"_t{still:.0f}.png"
         frame = frame_fn(min(still, duration))
@@ -280,7 +305,7 @@ def run(settings, still=None, ignore_space=False, resuming=False):
         print(f"wrote      {png}")
         return 0
 
-    if settings["part_length"] and duration > settings["part_length"]:
+    if settings.get("loop") or (settings["part_length"] and duration > settings["part_length"]):
         # crash-safe mode: parts survive shutdowns; --resume continues them
         render_parts(renderer, frame_fn, settings)
         print("joining parts...")
