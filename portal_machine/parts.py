@@ -18,6 +18,8 @@ import os
 import shutil
 import subprocess
 
+import numpy as np
+
 from .renderer import decode_audio, encode, looped_audio_args
 
 MANIFEST = "manifest.json"
@@ -63,6 +65,51 @@ def find_unfinished(output_dir="output"):
     return os.path.dirname(max(candidates, key=os.path.getmtime))
 
 
+def _probe_pair(path, t, gap):
+    """Two small grey frames, `gap` seconds apart, starting near t. Decodes
+    from well before t: a seek that lands after the last keyframe of a
+    segment returns nothing even though the picture is there."""
+    back = max(t - 15.0, 0.0)
+    cmd = ["ffmpeg", "-v", "error"] + (["-ss", f"{back:.2f}"] if back > 0 else [])
+    raw = subprocess.run(cmd + ["-i", path, "-ss", f"{t - back:.2f}", "-vf",
+                                f"fps={1.0 / gap:.4f},scale=160:90:flags=area", "-frames:v", "2",
+                                "-f", "rawvideo", "-pix_fmt", "gray", "-"],
+                         capture_output=True).stdout
+    n = 160 * 90
+    if len(raw) < 2 * n:
+        return None
+    f = np.frombuffer(raw[:2 * n], np.uint8).astype(np.float32)
+    return f[:n], f[n:]
+
+
+def part_problem(path, seconds):
+    """None if a finished part looks right, else what is wrong with it.
+    After a laptop sleeps, a render can lose the graphics card and race
+    through black or frozen frames; an interrupted write can leave an empty
+    or short file. Looks at five spots: the picture must exist and move."""
+    if not os.path.isfile(path) or os.path.getsize(path) == 0:
+        return "the file is empty"
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                          "-of", "csv=p=0", path], capture_output=True, text=True).stdout.strip()
+    try:
+        length = float(out)
+    except ValueError:
+        return "the file can't be read"
+    if length < seconds - 1.0:
+        return f"it is too short ({length:.0f} of {seconds:.0f} seconds)"
+    if seconds < 1.5:
+        return None
+    gap = min(1.0, seconds / 6)
+    for f in (0.02, 0.25, 0.5, 0.75, 0.97):
+        t = f * max(seconds - 3 * gap, 0.0)
+        pair = _probe_pair(path, t, gap)
+        if pair is None:
+            return "part of the picture is missing"
+        if np.abs(pair[0] - pair[1]).mean() < 0.01:
+            return f"the picture is black or frozen around {t / 60:.1f} minutes in"
+    return None
+
+
 def render_parts(renderer, frame_fn, settings, done_cb=None):
     """Renders all missing parts. Returns the parts dir."""
     out = settings["out"]
@@ -73,6 +120,16 @@ def render_parts(renderer, frame_fn, settings, done_cb=None):
         _, done = load_manifest(pdir)
     except FileNotFoundError:
         done = set()
+    # resuming: make sure the finished parts really are fine, redo any that aren't
+    if done:
+        print("checking the finished parts...")
+        for i in sorted(done):
+            t0, t1 = spans[i]
+            problem = part_problem(os.path.join(pdir, f"part_{i:05d}.ts"), t1 - t0)
+            print(f"  part {i + 1}/{len(spans)}  " + (f"BAD: {problem} - it will be rendered again"
+                                                     if problem else "ok"))
+            if problem:
+                done.discard(i)
     write_manifest(pdir, settings, done)
 
     for i, (t0, t1) in enumerate(spans):
@@ -84,6 +141,15 @@ def render_parts(renderer, frame_fn, settings, done_cb=None):
                preset=settings["preset"], maxrate_mbps=settings["maxrate"],
                t_start=t0, container="ts",
                label=f"part {i + 1}/{len(spans)}  ")
+        problem = part_problem(part_path, t1 - t0)
+        marker = part_path + ".retry"
+        if problem and not os.path.exists(marker):
+            open(marker, "w").close()
+            raise SystemExit(f"\nPart {i + 1} did not come out right: {problem}.\n"
+                             "This can happen when the computer sleeps during a render. The parts\n"
+                             "before it are safe: start again and answer Y to finish this video.")
+        if problem:                     # the same twice: not a sleep glitch
+            print(f"NOTE: part {i + 1} may have a problem: {problem}. Have a look at the result.")
         done.add(i)
         write_manifest(pdir, settings, done)
         if done_cb:
