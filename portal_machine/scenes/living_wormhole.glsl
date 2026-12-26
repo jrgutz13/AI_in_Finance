@@ -221,7 +221,8 @@ void main() {
         vec2 g = (q + drift) * 2.1 + vec2(hash11(mod(k, 997.0) + 0.5), hash11(mod(k, 991.0) + 3.5)) * 9.0;
         vec2 id = floor(g), f = fract(g) - 0.5;
         float h = hash21(id + mod(k, 512.0) * 3.1);
-        if (h < 0.72 || length(q) > 0.95) continue;
+        vis *= smoothstep(1.0, 0.8, length(q));         // none inside the walls
+        if (h < 0.72 || vis < 0.01) continue;
         vec2 o = (vec2(fract(h * 71.3), fract(h * 137.9)) - 0.5) * 0.55;
         float rr = length(f - o) / 2.1;
         float size = 0.0045, coc = 0.016 * abs(dz / 2.6 - 1.0) + 0.0012 * dz;
