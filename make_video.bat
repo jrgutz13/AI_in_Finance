@@ -78,9 +78,10 @@ echo   10  Machine Bloom (Refik)     20  Neon Stars
 echo                                 21  Neon Star Tunnel
 echo                                 22  Halloween Pumpkin Tunnel
 echo                                 23  Rainbow Square Tunnel
-echo                                 24  Mix of everything
+echo                                 24  Living Wormhole (cinematic, slower)
+echo                                 25  Mix of everything
 set "STYLE="
-set /p STYLE="Choose 1-24 [press Enter for 1]: "
+set /p STYLE="Choose 1-25 [press Enter for 1]: "
 if "%STYLE%"=="" set STYLE=1
 
 set "SCENEARG="
@@ -107,6 +108,7 @@ if "%STYLE%"=="20" set "SCENEARG=--scenes neon_stars"
 if "%STYLE%"=="21" set "SCENEARG=--scenes neon_star_tunnel"
 if "%STYLE%"=="22" set "SCENEARG=--scenes halloween_tunnel"
 if "%STYLE%"=="23" set "SCENEARG=--scenes rainbow_square_tunnel"
+if "%STYLE%"=="24" set "SCENEARG=--scenes living_wormhole"
 
 echo.
 echo Resolution?

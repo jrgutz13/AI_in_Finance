@@ -21,7 +21,7 @@ class Clip:
 def build_timeline(duration, seed, clip_min=7.0, clip_max=10.0,
                    crossfade=1.0, scene_names=None):
     rng = random.Random(seed)
-    names = list(scene_names or SCENES.keys())
+    names = list(scene_names or [n for n, d in SCENES.items() if not d.cinematic])
     for n in names:
         if n not in SCENES:
             raise ValueError(f"unknown scene '{n}' (available: {', '.join(SCENES)})")

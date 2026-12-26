@@ -113,6 +113,9 @@ def main(argv=None):
     ap.add_argument("--flash-guard", action="store_true",
                     help="extra safety net: smooth any rapid large-area flicker while "
                          "rendering (can soften fast-moving glows; off by default)")
+    ap.add_argument("--sharp", action="store_true",
+                    help="living_wormhole above 1440p: compute every pixel instead of "
+                         "2/3 size enlarged (over twice as slow)")
     ap.add_argument("--speed-scale", type=float, default=1.0, metavar="X",
                     help="multiply how fast everything moves: 0.5 = half "
                          "speed, 2 = double (default 1)")
@@ -168,7 +171,7 @@ def main(argv=None):
         ap.error(f"audio file not found: {args.audio}")
 
     # continuous by default when exactly one distinct style is requested
-    unique = list(dict.fromkeys(scene_names)) if scene_names else list(SCENES)
+    unique = list(dict.fromkeys(scene_names)) if scene_names else [n for n, d in SCENES.items() if not d.cinematic]
     continuous = args.continuous
     if continuous is None:
         continuous = len(unique) == 1
@@ -197,6 +200,7 @@ def main(argv=None):
         "part_length": args.part_length,
         "speed_scale": args.speed_scale,
         "flash_guard": args.flash_guard,
+        "sharp": args.sharp,
     }
     return run(settings, still=args.still, ignore_space=args.ignore_space)
 
@@ -209,7 +213,7 @@ def run(settings, still=None, ignore_space=False, resuming=False):
     duration, fps = settings["duration"], settings["fps"]
     out, maxrate = settings["out"], settings["maxrate"]
     scene_names = settings["scenes"].split(",") if settings["scenes"] else None
-    unique = list(dict.fromkeys(scene_names)) if scene_names else list(SCENES)
+    unique = list(dict.fromkeys(scene_names)) if scene_names else [n for n, d in SCENES.items() if not d.cinematic]
     os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
 
     if settings["audio"] and not os.path.isfile(settings["audio"]):
@@ -262,7 +266,8 @@ def run(settings, still=None, ignore_space=False, resuming=False):
     # .get() so part manifests written before this option existed still resume
     renderer = Renderer(w, h, scene_names=unique,
                         speed_scale=settings.get("speed_scale", 1.0),
-                        flash_guard=settings.get("flash_guard", False))
+                        flash_guard=settings.get("flash_guard", False),
+                        sharp=settings.get("sharp", False))
 
     if still is not None:
         png = out.rsplit(".", 1)[0] + f"_t{still:.0f}.png"

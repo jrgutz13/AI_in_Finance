@@ -88,7 +88,13 @@ to force a single-style continuous render.
 | `neon_stars` | floating through deep space past glowing neon outline stars; far stars soft and out of focus |
 | `neon_star_tunnel` | flying down a winding, twisting tunnel of glowing neon star outlines |
 | `rainbow_square_tunnel` | flying down a spiraling tunnel of glowing rainbow neon squares |
+| `living_wormhole` | cinematic: gliding through a 3D volume of glowing gas that keeps changing shape and color, with stars and nebulas beyond |
 | `halloween_tunnel` | spooky winding tunnel of neon jack-o'-lanterns with scary carved faces, embers and a foggy moon |
+
+`living_wormhole` is the heaviest scene: every pixel marches a ray through a
+real 3D volume of gas, and a lens pass adds bloom, a film tone curve and
+grain. Above 1440p it is computed at 2/3 size and enlarged (add `--sharp` to
+compute every pixel, over twice as slow). It is left out of the mix.
 
 All traveling scenes fly FORWARD (into the screen / toward the viewer), and
 the infinite-zoom scenes use periodic/bounded math, so they can run

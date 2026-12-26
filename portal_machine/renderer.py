@@ -21,6 +21,7 @@ import time
 import moderngl
 import numpy as np
 
+from .noise3d import SIZE as NOISE_SIZE, volume as noise_volume
 from .scenes import SCENES, common_source
 from .sequencer import active_clips
 
@@ -131,6 +132,62 @@ void main() {
 """
 
 
+# lens and film, for scenes marked cinematic: they output linear light with no
+# upper limit, and this pass turns it into a picture the way a camera would.
+# Bloom is real light spill gathered from ever blurrier copies of the frame.
+_LENS = """
+#version 330
+uniform sampler2D texH;         // linear HDR frame, with mipmaps
+uniform float u_frame;
+in vec2 v_uv;
+out vec4 fragColor;
+vec3 soft(vec2 uv, float lod) {             // smooth (tent-filtered) blurry copy
+    vec2 e = exp2(lod) / vec2(textureSize(texH, 0));
+    vec3 c = textureLod(texH, uv, lod).rgb * 4.0;
+    c += (textureLod(texH, uv + vec2(e.x, 0.0), lod).rgb + textureLod(texH, uv - vec2(e.x, 0.0), lod).rgb
+        + textureLod(texH, uv + vec2(0.0, e.y), lod).rgb + textureLod(texH, uv - vec2(0.0, e.y), lod).rgb) * 2.0;
+    c += textureLod(texH, uv + e, lod).rgb + textureLod(texH, uv - e, lod).rgb
+       + textureLod(texH, uv + vec2(e.x, -e.y), lod).rgb + textureLod(texH, uv + vec2(-e.x, e.y), lod).rgb;
+    return c / 16.0;
+}
+vec3 aces(vec3 x) { return clamp(x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+float h21(vec2 p) {
+    vec3 q = fract(vec3(p.xyx) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
+void main() {
+    vec2 c = v_uv - 0.5;
+    float asp = float(textureSize(texH, 0).x) / float(textureSize(texH, 0).y);
+    float r2 = dot(c * vec2(asp, 1.0), c * vec2(asp, 1.0));
+    vec2 ca = c * r2 * 0.0022;              // lens color fringing, corners only
+    // 3x3 average: resolves the ray-march dither (interleaved gradient noise
+    // is built to cancel over exactly 3x3 pixels) like a camera's soft pixels
+    vec2 px = 1.0 / vec2(textureSize(texH, 0));
+    vec3 col = vec3(0.0);
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+        vec2 o = v_uv + vec2(x, y) * px;
+        col += vec3(textureLod(texH, o + ca, 0.0).r, textureLod(texH, o, 0.0).g,
+                    textureLod(texH, o - ca, 0.0).b) / 9.0;
+    }
+    // same bloom size on screen at every resolution
+    float L = log2(float(textureSize(texH, 0).y) / 1080.0);
+    vec3 b = soft(v_uv, 2.0 + L) * 0.20 + soft(v_uv, 3.0 + L) * 0.20 + soft(v_uv, 4.0 + L) * 0.20
+           + soft(v_uv, 5.0 + L) * 0.18 + soft(v_uv, 6.0 + L) * 0.14 + soft(v_uv, 7.0 + L) * 0.08;
+    col = mix(col, b, 0.24) + b * 0.10;
+    col *= 1.0 - 0.38 * smoothstep(0.15, 1.05, r2);
+    col = pow(aces(col), vec3(1.0 / 2.2));
+    col = mix(col, col * col * (3.0 - 2.0 * col), 0.30);    // film contrast: deeper blacks
+    // fine film grain, strongest in the mid-tones; also hides banding
+    vec2 q = floor(gl_FragCoord.xy) + vec2(mod(u_frame, 61.0) * 17.0, mod(u_frame, 53.0) * 29.0);
+    float n = h21(q) + h21(q + 71.7) - 1.0;
+    float lum = dot(col, vec3(0.3, 0.59, 0.11));
+    col += n * (0.006 + 0.012 * lum * (1.0 - lum));
+    fragColor = vec4(col, 1.0);
+}
+"""
+
+
 def _create_context():
     for kwargs in ({}, {"backend": "egl"}):
         try:
@@ -144,7 +201,8 @@ def _create_context():
 
 
 class Renderer:
-    def __init__(self, width, height, scene_names=None, speed_scale=1.0, flash_guard=False):
+    def __init__(self, width, height, scene_names=None, speed_scale=1.0, flash_guard=False,
+                 sharp=False):
         self.width, self.height = width, height
         # multiplies every scene's motion rate; 0.5 = half speed
         self.speed_scale = speed_scale
@@ -161,6 +219,31 @@ class Renderer:
             prog = self.ctx.program(vertex_shader=_VERTEX, fragment_shader=frag)
             self.programs[name] = prog
             self.vaos[name] = self.ctx.vertex_array(prog, [(self._vbo, "2f", "in_pos")])
+
+        # volumetric scenes sample a baked noise volume; cinematic scenes draw
+        # into a linear HDR buffer that the lens pass develops
+        self.noise3d = None
+        if any("u_noise3d" in p for p in self.programs.values()):
+            vol = noise_volume()
+            self.noise3d = self.ctx.texture3d((NOISE_SIZE,) * 3, 4, vol.tobytes(), dtype="f2")
+            self.noise3d.build_mipmaps()
+            self.noise3d.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)
+            for prog in self.programs.values():
+                if "u_noise3d" in prog:
+                    prog["u_noise3d"] = 3
+        self.lens = None
+        if any(SCENES[n].cinematic for n in self.programs):
+            # above 1440p, the soft volumetric image is computed at 2/3 size and
+            # enlarged by the lens pass (over twice as fast); sharp=True doesn't
+            k = 1.0 if sharp or height <= 1440 else max(2 / 3, 1440 / height)
+            self.sizeH = (int(round(width * k)), int(round(height * k)))
+            self.texH = self.ctx.texture(self.sizeH, 4, dtype="f2")
+            self.texH.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)
+            self.texH.repeat_x = self.texH.repeat_y = False
+            self.fboH = self.ctx.framebuffer(color_attachments=[self.texH])
+            self.lens = self.ctx.program(vertex_shader=_VERTEX, fragment_shader=_LENS)
+            self.lens["texH"] = 0
+            self.vao_lens = self.ctx.vertex_array(self.lens, [(self._vbo, "2f", "in_pos")])
 
         self.composite = self.ctx.program(vertex_shader=_VERTEX, fragment_shader=_COMPOSITE)
         self.composite["texA"] = 0
@@ -230,7 +313,9 @@ class Renderer:
     def _draw_scene(self, fbo, scene, params, palette, local_time,
                     continuous=False):
         prog = self.programs[scene]
-        prog["u_resolution"] = (float(self.width), float(self.height))
+        cine = SCENES[scene].cinematic
+        rw, rh = self.sizeH if cine else (self.width, self.height)
+        prog["u_resolution"] = (float(rw), float(rh))
         prog["u_time"] = local_time
         # shaders with their own color scheme don't use the palette, and GLSL
         # drops unused uniforms: only set the ones that exist
@@ -247,6 +332,17 @@ class Renderer:
         # only some shaders declare u_continuous; ignore where it's absent
         if "u_continuous" in prog:
             prog["u_continuous"] = 1.0 if continuous else 0.0
+        if self.noise3d is not None:
+            self.noise3d.use(3)
+        if cine:
+            self.fboH.use()
+            self.vaos[scene].render()
+            self.texH.build_mipmaps()
+            self.texH.use(0)
+            self.lens["u_frame"] = float(int(round(local_time * 24.0)) % 100000)
+            fbo.use()
+            self.vao_lens.render()
+            return
         fbo.use()
         self.vaos[scene].render()
 

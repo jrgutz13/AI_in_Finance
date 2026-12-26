@@ -26,6 +26,9 @@ class SceneDef:
     # locked; list here any param that multiplies time (drifting it would make
     # the motion lurch), must be a whole number, or is an on/off fold.
     locked: tuple = ()
+    # cinematic scenes output linear HDR light; the renderer's lens pass adds
+    # bloom, a film tone curve, vignette and grain
+    cinematic: bool = False
 
     def source(self):
         with open(os.path.join(_HERE, self.name + ".glsl")) as f:
@@ -272,6 +275,16 @@ SCENES = {
             # twist and rainbow step multiply the square number, which grows
             # all video long: they must not drift (they'd race and flicker)
             locked=("p2", "p3", "p4"),
+        ),
+        SceneDef(
+            "living_wormhole", "Living Wormhole",
+            speed=(0.95, 1.05),
+            p1=(0.6, 1.0),         # how much the tunnel winds
+            p2=(0.3, 1.0),         # how far the walls morph out of round
+            p3=(0.3, 0.75),        # how open the walls are (stars show through)
+            p4=(0.0, 1.0),         # where in the color journey the video starts
+            locked=("p4",),        # offsets the color clock
+            cinematic=True,
         ),
     ]
 }
