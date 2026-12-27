@@ -215,11 +215,15 @@ void gates(Portal P, float z0, float da, float db, inout vec3 acc, inout float t
         // light runs along the lines
         float run = 0.62 + 0.38 * sin(r * 5.0 - clk(0.0, 1.1, TAU) + k * 1.9);
         float w = 0.0062 * min(1.0, d / 1.1);                // stays a thin line up close
+        // flash safety: a gate's lines sweep over the screen ever faster as it
+        // passes, so they calm down on the way: first the fine spokes, then
+        // the circles, which stay as a soft outline until they leave the frame
+        float calmL = smoothstep(0.9, 2.6, d), calmC = 0.10 + 0.90 * smoothstep(0.5, 2.3, d);
         float fade = pr * exp(-d * 0.13) * smoothstep(0.04, 0.35, d) * 1.25 * dawn(d);
-        vec3 line = neon(m.y, w * 0.75, d, P.a) * 0.42 * run + neon(m.x, w * 1.25, d, mix(P.a, P.b, 0.35)) * 0.70 * (0.6 + 0.4 * run);
+        vec3 line = neon(m.y, w * 0.75, d, P.a) * 0.42 * run * calmL + neon(m.x, w * 1.25, d, mix(P.a, P.b, 0.35)) * 0.70 * (0.6 + 0.4 * run) * calmC;
         // a breath of lit dust in the plane of each gate
         vec4 du = textureLod(u_noise3d, vec3(q * 0.35, k * 0.137 + clk(0.0, 0.004, 1.0)), 0.5);
-        line += P.a * smoothstep(0.45, 0.9, du.r) * exp(-r * r * 0.45) * 0.16;
+        line += P.a * smoothstep(0.45, 0.9, du.r) * exp(-r * r * 0.45) * 0.16 * calmL;
         acc += tr * line * fade;
         tr *= 1.0 - 0.05 * pr * exp(-r * r * 0.4);
     }
