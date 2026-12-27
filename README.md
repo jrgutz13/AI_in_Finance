@@ -89,6 +89,7 @@ to force a single-style continuous render.
 | `neon_star_tunnel` | flying down a winding, twisting tunnel of glowing neon star outlines |
 | `rainbow_square_tunnel` | flying down a spiraling tunnel of glowing rainbow neon squares |
 | `living_wormhole` | cinematic: gliding through a 3D volume of glowing gas that keeps changing shape and color, with stars and nebulas beyond |
+| `portals` | (pilot, 5 of 60 portals) one endless flight through very different portals, one per minute, each seen ahead before you enter it |
 | `halloween_tunnel` | spooky winding tunnel of neon jack-o'-lanterns with scary carved faces, embers and a foggy moon |
 
 `living_wormhole` is the heaviest scene: every pixel marches a ray through a

@@ -289,6 +289,15 @@ SCENES = {
             cinematic=True,
             loopable=True,
         ),
+        SceneDef(
+            "portals", "Portals Compilation",
+            speed=(1.0, 1.0),
+            p1=(0.75, 0.75),       # how much the tunnel winds
+            phase_max=0.0,         # always opens with the first portal
+            locked=("p1", "p2", "p3", "p4"),
+            cinematic=True,
+            loopable=True,
+        ),
     ]
 }
 
