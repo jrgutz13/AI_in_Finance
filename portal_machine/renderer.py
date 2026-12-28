@@ -230,7 +230,14 @@ class Renderer:
         common = common_source()
         self.programs = {}
         self.vaos = {}
+        self.variants = {}                  # compiled variants, most recent last
+        self._common = common
+        self._sources = {}                  # read once: a render never mixes versions
         for name in (scene_names or SCENES.keys()):
+            if SCENES[name].variant:
+                self.programs[name] = None      # compiled when first needed
+                self._sources[name] = SCENES[name].source()
+                continue
             frag = common + "\n" + SCENES[name].source()
             prog = self.ctx.program(vertex_shader=_VERTEX, fragment_shader=frag)
             self.programs[name] = prog
@@ -239,13 +246,13 @@ class Renderer:
         # volumetric scenes sample a baked noise volume; cinematic scenes draw
         # into a linear HDR buffer that the lens pass develops
         self.noise3d = None
-        if any("u_noise3d" in p for p in self.programs.values()):
+        if any(p is None or "u_noise3d" in p for p in self.programs.values()):
             vol = noise_volume()
             self.noise3d = self.ctx.texture3d((NOISE_SIZE,) * 3, 4, vol.tobytes(), dtype="f2")
             self.noise3d.build_mipmaps()
             self.noise3d.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)
             for prog in self.programs.values():
-                if "u_noise3d" in prog:
+                if prog is not None and "u_noise3d" in prog:
                     prog["u_noise3d"] = 3
         self.lens = None
         if any(SCENES[n].cinematic for n in self.programs):
@@ -338,9 +345,34 @@ class Renderer:
         self._guard_first = True
         self._guard_i = 0
 
+    def _variant(self, scene, defines):
+        """The program for one set of #defines. A new one is needed about once
+        a minute of video; the last few are kept."""
+        key = (scene, *sorted(defines.items()))
+        if key in self.variants:
+            self.variants[key] = self.variants.pop(key)
+            return self.variants[key]
+        head = "".join(f"#define {k} {v}\n" for k, v in defines.items())
+        prog = self.ctx.program(vertex_shader=_VERTEX,
+                                fragment_shader=self._common + "\n" + head + self._sources[scene])
+        if "u_noise3d" in prog:
+            prog["u_noise3d"] = 3
+        self.variants[key] = prog, self.ctx.vertex_array(prog, [(self._vbo, "2f", "in_pos")])
+        while len(self.variants) > 4:
+            old, vao = self.variants.pop(next(iter(self.variants)))
+            vao.release()
+            old.release()
+        return self.variants[key]
+
     def _draw_scene(self, fbo, scene, params, palette, local_time,
                     continuous=False, loop=0.0):
-        prog = self.programs[scene]
+        prog, vao, extra = self.programs[scene], self.vaos.get(scene), {}
+        if SCENES[scene].variant:
+            defines, extra = SCENES[scene].variant(local_time, params["speed"] * self.speed_scale, loop)
+            prog, vao = self._variant(scene, defines)
+        for name, value in extra.items():
+            if name in prog:
+                prog[name] = value
         cine = SCENES[scene].cinematic
         rw, rh = self.sizeH if cine else (self.width, self.height)
         prog["u_resolution"] = (float(rw), float(rh))
@@ -366,7 +398,7 @@ class Renderer:
             self.noise3d.use(3)
         if cine:
             self.fboH.use()
-            self.vaos[scene].render()
+            vao.render()
             self.texH.build_mipmaps()
             self.texH.use(0)
             self.fboBloom.use()
@@ -378,7 +410,7 @@ class Renderer:
             self.vao_lens.render()
             return
         fbo.use()
-        self.vaos[scene].render()
+        vao.render()
 
     def _composite(self, fade, has_b):
         if not self.flash_guard:

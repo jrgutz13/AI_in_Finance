@@ -89,13 +89,19 @@ to force a single-style continuous render.
 | `neon_star_tunnel` | flying down a winding, twisting tunnel of glowing neon star outlines |
 | `rainbow_square_tunnel` | flying down a spiraling tunnel of glowing rainbow neon squares |
 | `living_wormhole` | cinematic: gliding through a 3D volume of glowing gas that keeps changing shape and color, with stars and nebulas beyond |
-| `portals` | (pilot, 5 of 60 portals) one endless flight through very different portals, one per minute, each seen ahead before you enter it |
+| `portals` | Portals Compilation: one endless flight through 60 very different portals, a minute each; the next one is always in sight ahead |
 | `halloween_tunnel` | spooky winding tunnel of neon jack-o'-lanterns with scary carved faces, embers and a foggy moon |
 
 `living_wormhole` is the heaviest scene: every pixel marches a ray through a
 real 3D volume of gas, and a lens pass adds bloom, a film tone curve and
 grain. Above 1440p it is computed at 2/3 size and enlarged (add `--sharp` to
 compute every pixel, over twice as slow). It is left out of the mix.
+
+`portals` works the same way (3D, lens pass, `--loop 1h`). Its 60 portals are
+listed by number in `portal_machine/portals.py`; change `ORDER` there to fly
+through them in another order or to leave some out. It writes a
+`..._chapters.txt` with every portal's name and time to paste into a YouTube
+description.
 
 With `--loop 1h` (what `make_video.bat` uses) it renders one hour whose last
 frame flows exactly into its first, and repeats it to fill `--duration`: a

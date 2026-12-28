@@ -80,9 +80,11 @@ echo                                 22  Halloween Pumpkin Tunnel
 echo                                 23  Rainbow Square Tunnel
 echo                                 24  Living Wormhole (cinematic, slower;
 echo                                     over 1 hour, a 1-hour loop repeats)
-echo                                 25  Mix of everything
+echo                                 25  Portals Compilation (60 portals in a
+echo                                     1-hour loop; longer videos repeat it)
+echo                                 26  Mix of everything
 set "STYLE="
-set /p STYLE="Choose 1-25 [press Enter for 1]: "
+set /p STYLE="Choose 1-26 [press Enter for 1]: "
 if "%STYLE%"=="" set STYLE=1
 
 set "SCENEARG="
@@ -111,6 +113,7 @@ if "%STYLE%"=="22" set "SCENEARG=--scenes halloween_tunnel"
 if "%STYLE%"=="23" set "SCENEARG=--scenes rainbow_square_tunnel"
 REM the wormhole renders a seamless 1-hour loop; longer videos repeat it
 if "%STYLE%"=="24" set "SCENEARG=--scenes living_wormhole --loop 1h"
+if "%STYLE%"=="25" set "SCENEARG=--scenes portals --loop 1h"
 
 echo.
 echo Resolution?

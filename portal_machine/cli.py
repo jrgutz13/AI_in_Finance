@@ -115,10 +115,10 @@ def main(argv=None):
                     help="extra safety net: smooth any rapid large-area flicker while "
                          "rendering (can soften fast-moving glows; off by default)")
     ap.add_argument("--loop", type=parse_duration, default=None, metavar="LENGTH",
-                    help="living_wormhole: render a seamless loop of this length (e.g. 1h) "
+                    help="living_wormhole, portals: render a seamless loop of this length (e.g. 1h) "
                          "and repeat it to fill --duration")
     ap.add_argument("--sharp", action="store_true",
-                    help="living_wormhole above 1440p: compute every pixel instead of "
+                    help="living_wormhole, portals above 1440p: compute every pixel instead of "
                          "2/3 size enlarged (over twice as slow)")
     ap.add_argument("--speed-scale", type=float, default=1.0, metavar="X",
                     help="multiply how fast everything moves: 0.5 = half "
@@ -318,8 +318,11 @@ def run(settings, still=None, ignore_space=False, resuming=False):
 
     chapters = out.rsplit(".", 1)[0] + "_chapters.txt"
     if settings["continuous"]:
-        with open(chapters, "w") as f:
-            f.write(f"00:00:00 {SCENES[unique[0]].title}\n")
+        scene = SCENES[unique[0]]
+        with open(chapters, "w", encoding="utf-8") as f:
+            for t, name in (scene.chapters(duration, settings.get("loop")) if scene.chapters
+                            else [(0.0, scene.title)]):
+                f.write(f"{fmt_ts(t)} {name}\n")
     else:
         write_chapters(clips, chapters)
     print(f"done       {out}")

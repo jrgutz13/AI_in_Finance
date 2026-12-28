@@ -5,6 +5,8 @@ random parameters are drawn from. p1..p4 mean something different per scene
 import os
 from dataclasses import dataclass, field
 
+from .. import portals
+
 _HERE = os.path.dirname(__file__)
 
 
@@ -31,6 +33,10 @@ class SceneDef:
     cinematic: bool = False
     # the scene can repeat exactly after --loop seconds (reads u_loop)
     loopable: bool = False
+    # scenes compiled in variants: (local time, speed, loop) -> (#defines, uniforms)
+    variant: object = None
+    # named chapters: (duration, loop) -> [(seconds, name)]
+    chapters: object = None
 
     def source(self):
         with open(os.path.join(_HERE, self.name + ".glsl")) as f:
@@ -293,6 +299,8 @@ SCENES = {
             "portals", "Portals Compilation",
             speed=(1.0, 1.0),
             p1=(0.75, 0.75),       # how much the tunnel winds
+            variant=portals.variant,
+            chapters=portals.chapters,
             phase_max=0.0,         # always opens with the first portal
             locked=("p1", "p2", "p3", "p4"),
             cinematic=True,
