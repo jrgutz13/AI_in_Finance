@@ -98,7 +98,7 @@ def chapters(duration, loop):
     n, out, length = len(ORDER), [], loop or LENGTH
     for k in range(n):
         t = 0.0 if k == 0 else k * length / n - START / SPEED
-        if t < duration:
+        if k == 0 or 0 < t < duration:
             out.append((t, NAMES[ORDER[k]]))
     k = 1
     while k * length < duration - 1:
