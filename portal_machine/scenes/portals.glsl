@@ -39,6 +39,7 @@ const float GRID  = 31.27;       // 1 / log(1.0325): depth steps per e-fold
 const float OV    = 2.2;         // neighbouring portals overlap this far
 const int GAS = 0, GATES = 1, DISKS = 2, STRANDS = 3, HANGING = 4, SOLIDS = 5, WALLS = 6, POINTS = 7;
 
+float powr(float x, float y) { return pow(max(x, 0.0), y); }   // safe from rounding below zero
 float T, Tp;                     // scene time, loop length in scene time
 float SEC;                       // length of one portal along the tunnel
 const float SPEED = 0.75;        // units per second (the tunnel is ~1 unit in radius)
@@ -151,7 +152,7 @@ vec3 stars(vec2 d) {
     d = rot(clk(0.0, 0.0045, TAU)) * d;
     vec3 col = vec3(0.0);
     for (int i = 0; i < 3; i++) {
-        float s = 9.0 * pow(1.9, float(i));
+        float s = 9.0 * powr(1.9, float(i));
         vec2 p = d * s + float(i) * 17.3, id = floor(p), f = fract(p) - 0.5;
         float h = hash21(id + float(i) * 7.0), h2 = hash21(id + 31.7);
         if (h < 0.84) continue;
@@ -159,7 +160,7 @@ vec3 stars(vec2 d) {
         float rad = 0.05 + 0.07 * fract(h * 91.7), r = length(f - o);
         float disc = smoothstep(rad, rad * 0.55, r) * 0.8 + exp(-r * r / (rad * rad * 1.6)) * 0.4;
         vec3 tint = mix(vec3(0.65, 0.78, 1.0), vec3(1.0, 0.80, 0.58), fract(h2 * 7.7));
-        col += tint * disc * (pow(fract(h * 13.1), 5.0) * 3.2 + 0.12)
+        col += tint * disc * (powr(fract(h * 13.1), 5.0) * 3.2 + 0.12)
              * (0.85 + 0.15 * sin(clk(0.0, 0.5 + h2, TAU) + h * 40.0));
     }
     return col;
@@ -307,7 +308,7 @@ float triangle(vec2 p, float base, float w, float apex) {       // outline of an
 // one petal along +x from r0 to r1, half-width w: signed distance (approx.)
 float petal(vec2 m, float r0, float r1, float w, float sharp) {
     float u = clamp((m.x - r0) / (r1 - r0), 0.0, 1.0);
-    float hw = w * pow(sin(3.14159 * pow(u, sharp)), 0.8);
+    float hw = w * powr(sin(3.14159 * powr(u, sharp)), 0.8);
     return max(abs(m.y) - hw, max(r0 - m.x, m.x - r1)) * 0.8;
 }
 float calmL, calmC;              // how much fine / coarse lines have calmed down
@@ -406,7 +407,7 @@ void pattern(int id, Portal P, vec2 q, float k, float d, float w, out vec3 line,
             float pt = petal(m, r0, r1, id == 29 ? 0.23 : 0.52, id == 29 ? 0.85 : 0.70), in_ = smoothstep(0.012, -0.02, pt);
             float u = clamp((m.x - r0) / (r1 - r0), 0.0, 1.0);
             vec3 c = id == 29 ? mix(mix(P.b, vec3(1.0, 0.10, 0.42), u), P.c, 0.12 * fl) : mix(P.a, P.b, 0.5 + 0.5 * sin(fl * 2.0 + k * 1.3 + u * 2.0));
-            float veins = pow(abs(sin(m.y / (0.10 + 0.30 * u) * 9.0)), 6.0);
+            float veins = powr(abs(sin(m.y / (0.10 + 0.30 * u) * 9.0)), 6.0);
             float body = id == 29 ? 0.05 + 0.30 * u * u + 0.05 * veins : 0.030 + 0.20 * exp(min(pt, 0.0) * 14.0) + 0.02 * veins;
             fill.rgb = fill.rgb * (1.0 - 0.45 * in_) + c * in_ * body * calmC;
             fill.a = max(fill.a, in_ * (id == 29 ? 0.42 : 0.16));
@@ -581,8 +582,8 @@ void points(int id, Portal P, float z0, float da, float db, inout vec3 acc, inou
         } else {                                 // plankton gathering in rings
             float ring = max(0.5 + 0.5 * cos(TAU * zl * 9.0 / SEC), 0.0), R = 1.15 + 0.16 * sin(th * 3.0 + zl * 0.6 + t2);
             float e = abs(r - R);
-            dens = exp(-e * e * 60.0) * (0.02 + 2.2 * pow(ring, 9.0)) + 0.006 * smoothstep(0.6, 1.0, r);
-            glow = exp(-e * e * 22.0) * pow(ring, 9.0) * 2.4;
+            dens = exp(-e * e * 60.0) * (0.02 + 2.2 * powr(ring, 9.0)) + 0.006 * smoothstep(0.6, 1.0, r);
+            glow = exp(-e * e * 22.0) * powr(ring, 9.0) * 2.4;
         }
         float vis = pr * dawn(d) * smoothstep(0.10, 1.2, d);
         vec4 t = tex(vec3(rot(t1) * q * 0.42, zl * 0.11 + tz), 0.5);
@@ -656,7 +657,7 @@ void strandField(int id, Portal P, vec2 q, float zl, float d, float pr, out vec3
             float R = 1.08 + 0.30 * fs + 0.15 * sin(zl * 0.8 + ix * 2.1 + br) + open_;
             float dd = length(vec2(r - R, f));
             vec3 c = mix(P.a, P.b, 0.5 + 0.5 * sin(ix * 1.7 + fs));
-            float bead = pow(0.5 + 0.5 * sin(zl * 2.6 + ix * 2.4 - flow), 10.0);
+            float bead = powr(0.5 + 0.5 * sin(zl * 2.6 + ix * 2.4 - flow), 10.0);
             em += c * glo(dd, 0.0050, wmin) * (0.034 + 0.12 * bead) + P.c * bead * exp(-dd * dd * 260.0) * 0.8;
             em += c * exp(-dd * dd * 30.0) * 0.055;
             near = min(near, dd);
@@ -666,7 +667,7 @@ void strandField(int id, Portal P, vec2 q, float zl, float d, float pr, out vec3
         for (int s = 0; s < 2; s++) {
             float N = 16.0 + 6.0 * float(s), v = sw * (s == 0 ? 1.0 : 1.0) / TAU * N, ix = mod(floor(v), N);
             float R = R0 * (1.0 + 0.32 * float(s)), dd = length(vec2(r - R, (fract(v) - 0.5) * TAU / N * r * 0.86));
-            float run = pow(0.5 + 0.5 * sin(zl * 1.4 + ix * 2.4 - flow), 4.0);
+            float run = powr(0.5 + 0.5 * sin(zl * 1.4 + ix * 2.4 - flow), 4.0);
             vec3 c = mix(P.a, P.b, 0.5 + 0.5 * sin(ix * 0.9 + float(s) * 2.0));
             em += mix(c, P.c, 0.4 * run) * glo(dd, 0.0048, wmin) * (0.018 + 0.075 * run);
             near = min(near, dd);
@@ -803,12 +804,12 @@ void hanging(int id, Portal P, float z0, float da, float db, inout vec3 acc, ino
             float below = max(-up, 0.0), ds = length(vec3(e, below)), tip = exp(-max(up, 0.0) * (id == 44 ? 0.5 : 1.1));
             vec3 c = mix(P.a, P.b, id == 34 ? h2 : id == 39 ? step(0.55, h2) : tip * 0.9);
             if (id == 58) {                                                // light streaming upwards
-                float v = pow(0.5 + 0.5 * sin(up * 7.0 - fall * 1.0 + h * 40.0), 6.0), v2 = pow(0.5 + 0.5 * sin(up * 2.6 - fall + h2 * 40.0), 3.0);
+                float v = powr(0.5 + 0.5 * sin(up * 7.0 - fall * 1.0 + h * 40.0), 6.0), v2 = powr(0.5 + 0.5 * sin(up * 2.6 - fall + h2 * 40.0), 3.0);
                 em += mix(P.a, P.c, v) * glo(ds, 0.0042, wmin) * (0.012 + 0.170 * v * v2 + 0.050 * v2) * exp(-max(up, 0.0) * 0.22);
                 em += P.a * exp(-below * 8.0) * exp(-abs(up) * 5.0) * 0.22;
                 near = ds;
             } else if (id == 34) {
-                float bead = pow(0.5 + 0.5 * sin(up * 11.0 + h * 9.0), 8.0), shine = 0.6 + 0.4 * sin(up * 2.0 + tw);
+                float bead = powr(0.5 + 0.5 * sin(up * 11.0 + h * 9.0), 8.0), shine = 0.6 + 0.4 * sin(up * 2.0 + tw);
                 em += c * glo(ds, 0.0075, wmin) * 0.022 * shine + P.c * bead * exp(-ds * ds * 900.0) * 0.55 * step(0.0, up);
                 em += c * exp(-ds * ds * 60.0) * 0.16 * shine;             // translucent flesh
                 // frilled ribbon beside some of the tendrils
@@ -1022,12 +1023,12 @@ void solids(int id, Portal P, float z0, float da, float db, inout vec3 acc, inou
     if (id == 48) n = normalize(n + (g.rab - 0.5) * 0.16);
     if (id == 10) n = normalize(n + (g.rab - 0.5) * 0.10);
     vec3 v = normalize(vec3(rd, 1.0)), rf = reflect(v, n);
-    facing = max(dot(-v, n), 0.0);
-    float fr = pow(1.0 - facing, 4.0), ao = clamp(solid(id, p + n * 0.16, z0) / (id == 31 || id == 32 || id == 40 ? 0.07 : 0.11), 0.12, 1.0);
+    facing = clamp(dot(-v, n), 0.0, 1.0);
+    float fr = powr(1.0 - facing, 4.0), ao = clamp(solid(id, p + n * 0.16, z0) / (id == 31 || id == 32 || id == 40 ? 0.07 : 0.11), 0.12, 1.0);
     float rimOK = smoothstep(0.0, 0.22, facing);
     // the world as mirrored by a surface: nebula, stars, the light ahead, and
     // two soft bands of light that give metal and glass their shape
-    vec3 env = nebula(rf.xy / (abs(rf.z) + 0.45) * 1.4, P.sky) * 2.2 + P.c * pow(max(rf.z, 0.0), 6.0) * 0.45;
+    vec3 env = nebula(rf.xy / (abs(rf.z) + 0.45) * 1.4, P.sky) * 2.2 + P.c * powr(max(rf.z, 0.0), 6.0) * 0.45;
     vec3 studio = P.c * smoothstep(0.35, 0.95, rf.y) * 0.9 + P.a * smoothstep(0.55, 1.0, -rf.y) * 0.35 + P.b * smoothstep(0.75, 1.0, abs(rf.x)) * 0.5;
     float key = max(dot(n, normalize(vec3(-q * 0.8, 1.6))), 0.0), back = max(dot(n, normalize(vec3(-q, -0.9))), 0.0);
     vec3 col = vec3(0.0);
@@ -1084,7 +1085,7 @@ void solids(int id, Portal P, float z0, float da, float db, inout vec3 acc, inou
     } else if (id == 32) {
         float in_ = clamp(a.x, 0.0, 1.0);
         vec3 c = mix(P.a * vec3(0.7, 0.6, 1.0), P.b * vec3(0.9, 0.7, 1.0), a.y) * mix(0.08, 0.72, in_ * in_);
-        col = c * (0.14 + 0.55 * key + 0.20 * back) * (0.4 + 0.6 * ao) + c * pow(facing, 2.0) * 0.55 * in_ + (env * 0.40 + studio * 0.16) * (0.08 + 0.9 * fr) * rimOK;
+        col = c * (0.14 + 0.55 * key + 0.20 * back) * (0.4 + 0.6 * ao) + c * powr(facing, 2.0) * 0.55 * in_ + (env * 0.40 + studio * 0.16) * (0.08 + 0.9 * fr) * rimOK;
         col += P.c * smoothstep(0.90, 0.99, a.z) * in_ * 0.35 * calm + c * tex(vec3(q, zl), 0.0).g * 0.25;
         if (mt < 0.5) col = P.a * 0.03 * ao;
     } else if (id == 54) {
@@ -1094,10 +1095,10 @@ void solids(int id, Portal P, float z0, float da, float db, inout vec3 acc, inou
     } else if (id == 42) {
         float fz = tex(a * 0.30 + mt, 1.0).r * 0.7 + 0.3 * tex(a * 2.2 + mt, 0.5).a;
         vec3 mc = mix(P.a, vec3(0.05, 0.75, 0.70), mt * mt);
-        col = mc * (0.02 + 0.16 * key + 0.08 * back) * ao * (0.4 + 0.8 * fz) + mc * (0.10 + 0.26 * pow(1.0 - facing, 2.5)) * (0.4 + 0.9 * fz) + P.c * smoothstep(0.93, 1.0, tex(a * 1.4 + mt, 0.0).r) * 0.9 * calm;
+        col = mc * (0.02 + 0.16 * key + 0.08 * back) * ao * (0.4 + 0.8 * fz) + mc * (0.10 + 0.26 * powr(1.0 - facing, 2.5)) * (0.4 + 0.9 * fz) + P.c * smoothstep(0.93, 1.0, tex(a * 1.4 + mt, 0.0).r) * 0.9 * calm;
     } else if (id == 51) {
         float ribs = 0.80 + 0.20 * cos(atan(a.z, a.x) * 10.0), flick = 0.92 + 0.08 * sin(br + mt * 40.0);
-        col = mix(P.a, P.c, pow(facing, 1.5)) * (0.45 + 1.9 * pow(facing, 1.6)) * ribs * flick * (0.75 + 0.5 * mt) * calm;
+        col = mix(P.a, P.c, powr(facing, 1.5)) * (0.45 + 1.9 * powr(facing, 1.6)) * ribs * flick * (0.75 + 0.5 * mt) * calm;
         col *= smoothstep(0.98, 0.86, abs(a.y)) * 0.8 + 0.2;
     } else if (id == 57) {                       // glass: bends a small galaxy inside
         vec3 rr = refract(v, n, 0.68); vec2 g2 = -a.xy * 1.05 + rr.xy * 0.5;
@@ -1105,8 +1106,8 @@ void solids(int id, Portal P, float z0, float da, float db, inout vec3 acc, inou
         float arms = 0.5 + 0.5 * cos(2.0 * tg + 5.0 * log(rg + 0.12)), tx = tex(vec3(g2 * 0.7, mt), 0.0).r;
         vec3 c = mix(P.a, P.b, mt);
         col = c * exp(-rg * 3.2) * (0.25 + 1.5 * arms * tx) * 1.5 + vec3(1.0, 0.92, 0.8) * exp(-rg * 13.0) * 2.2 + stars(g2 * 1.4) * 0.5 + nebula(g2 * 1.6, P.sky) * 0.7;
-        col = col * smoothstep(0.05, 0.5, facing) + (env * 0.9 + studio * 0.7) * (0.04 + 0.96 * pow(1.0 - facing, 3.0)) * smoothstep(0.0, 0.12, facing);
-        col += vec3(1.0) * pow(max(dot(rf, normalize(vec3(-0.4, 0.7, -0.6))), 0.0), 60.0) * 1.2;
+        col = col * smoothstep(0.05, 0.5, facing) + (env * 0.9 + studio * 0.7) * (0.04 + 0.96 * powr(1.0 - facing, 3.0)) * smoothstep(0.0, 0.12, facing);
+        col += vec3(1.0) * powr(max(dot(rf, normalize(vec3(-0.4, 0.7, -0.6))), 0.0), 60.0) * 1.2;
         col *= calm;
     } else if (id == 40) {
         float bark = tex(vec3(a.x * 0.25, zl * 0.22, a.z * 0.37), 0.0).r, sap = tex(vec3(a.x * 0.16, zl * 0.15 - clk(0.0, 0.010, 1.0), a.z * 0.37), 0.0).g;
@@ -1115,7 +1116,7 @@ void solids(int id, Portal P, float z0, float da, float db, inout vec3 acc, inou
         col += (P.a * s2 * 1.3 + P.c * s2 * s2 * s2 * 1.6 + P.a * smoothstep(0.30, 0.75, sap) * 0.14) * calm;
     } else if (id == 49) {
         vec3 gold = vec3(1.0, 0.60, 0.20);
-        col = (env * 0.55 + studio * 0.42 + vec3(1.0, 0.9, 0.75) * pow(max(rf.z, 0.0), 8.0) * 0.30 + stars(rf.xy / (abs(rf.z) + 0.4)) * 0.45) * gold * (0.45 + 0.55 * ao);
+        col = (env * 0.55 + studio * 0.42 + vec3(1.0, 0.9, 0.75) * powr(max(rf.z, 0.0), 8.0) * 0.30 + stars(rf.xy / (abs(rf.z) + 0.4)) * 0.45) * gold * (0.45 + 0.55 * ao);
         col += gold * vec3(1.0, 0.7, 0.4) * 0.030;
     } else {                                     // 31 space coral
         vec3 c = mix(mix(vec3(1.0, 0.12, 0.35), vec3(1.0, 0.42, 0.12), smoothstep(0.30, 0.55, a.x)), P.b, smoothstep(0.60, 0.72, a.x));
@@ -1168,7 +1169,7 @@ void walls(int id, Portal P, float z0, float da, float db, inout vec3 acc, inout
     float e = 0.012 * (1.0 + 0.3 * d);
     vec3 n = normalize(vec3(-q / r, 0.0) + vec3(vec2(-q.y, q.x) / r * (wallR(id, th + e, zl) - wallR(id, th - e, zl)) / (2.0 * e * r),
                                                 (wallR(id, th, zl + e) - wallR(id, th, zl - e)) / (2.0 * e)));
-    vec3 rf = reflect(v, n); float facing = max(dot(-v, n), 0.0);
+    vec3 rf = reflect(v, n); float facing = clamp(dot(-v, n), 0.0, 1.0);
     vec3 col = vec3(0.0); float al = 1.0;
     float near = smoothstep(0.35, 1.7, d);                                  // calmer right beside the camera
     if (id == 4) {                               // the grid of warped spacetime
@@ -1189,9 +1190,9 @@ void walls(int id, Portal P, float z0, float da, float db, inout vec3 acc, inout
         }
         float edge = (sqrt(f2) - sqrt(f1)) * 0.5, h = hash21(best + 9.0), h2 = fract(h * 91.7);
         vec3 fn = normalize(n + (vec3(h, h2, fract(h * 211.0)) - 0.5) * 0.85); vec3 r2 = reflect(v, fn);
-        vec3 env = nebula(r2.xy / (abs(r2.z) + 0.45) * 1.4, P.sky) * 2.4 + P.c * pow(max(r2.z, 0.0), 8.0) * 0.55 + P.a * smoothstep(0.5, 1.0, r2.y) * 0.4;
+        vec3 env = nebula(r2.xy / (abs(r2.z) + 0.45) * 1.4, P.sky) * 2.4 + P.c * powr(max(r2.z, 0.0), 8.0) * 0.55 + P.a * smoothstep(0.5, 1.0, r2.y) * 0.4;
         float vein = smoothstep(0.50, 0.85, tex(vec3(q * 0.5, zl * 0.5), 0.5).g), pul = 0.55 + 0.45 * sin(flow + h * 6.3 + zl * 0.8);
-        col = env * (0.16 + 0.5 * pow(1.0 - facing, 3.0)) + P.a * 0.07 * (0.2 + h);
+        col = env * (0.16 + 0.5 * powr(1.0 - facing, 3.0)) + P.a * 0.07 * (0.2 + h);
         col *= vec3(0.72, 0.55, 1.0);
         col += mix(P.a, P.c, 0.35) * (lineAA(edge, 0.010, fz * 0.6, 0.9) * 1.15 + exp(-edge * 11.0) * 0.16) * (0.45 + 0.55 * pul) * mix(0.35, 1.0, near);
         col += P.b * vein * pul * 0.40 * near; al = 0.92;
@@ -1199,35 +1200,35 @@ void walls(int id, Portal P, float z0, float da, float db, inout vec3 acc, inout
         float a = mod(th + 0.045 * zl, TAU / 3.0) - TAU / 6.0, t = 0.74 * tan(a), S = SEC / floor(SEC / 1.8 + 0.5);
         vec4 tx = tex(vec3(t * 0.16, zl * 0.045 + floor((th + 0.045 * zl) / TAU * 3.0) * 0.37, clk(0.0, 0.005, 1.0)), 2.0);
         float x = t * 0.42 + zl * 0.075 + (tx.r - 0.5) * 0.22 - clk(0.0, 0.012, 1.0);
-        float band = pow(max(0.5 + 0.5 * sin(zl * 0.62 + t * 1.6 + (tx.a - 0.5) * 2.6 - flow), 0.0), 2.2);
+        float band = powr(max(0.5 + 0.5 * sin(zl * 0.62 + t * 1.6 + (tx.a - 0.5) * 2.6 - flow), 0.0), 2.2);
         vec3 sp = spectrum(x); sp = sp * sp * 1.25;
         col = sp * (0.025 + 0.42 * band) * (0.70 + 0.30 * tx.a) + vec3(0.010, 0.010, 0.020);
         float corner = (TAU / 6.0 - abs(a)) * r, fr = abs(fract(zl / S) - 0.5) * S;
         col += P.a * (lineAA(corner, 0.012, fa, 1.0) * 1.3 + lineAA(fr, 0.0060, fz, S) * 0.55 * near + lineAA(abs(fr - 0.10), 0.0030, fz, S) * 0.25 * near);
-        col += nebula(rf.xy / (abs(rf.z) + 0.45), P.sky) * 0.7 * pow(1.0 - facing, 2.0); al = 0.72;
+        col += nebula(rf.xy / (abs(rf.z) + 0.45), P.sky) * 0.7 * powr(1.0 - facing, 2.0); al = 0.72;
     } else if (id == 30) {                       // black and gold, razor-thin lines
         float a = mod(th + 0.7854, TAU / 4.0) - TAU / 8.0, t = 1.06 * tan(a), S = SEC / floor(SEC / 0.90 + 0.5), zi = floor(zl / S);
         float corner = (TAU / 8.0 - abs(a)) * r * 1.4, u = abs(fract(t / 0.424 + 0.5) - 0.5) * 0.424, fr = abs(fract(zl / S) - 0.5) * S;
         float face = floor((th + 0.7854) / (TAU / 4.0)), dg = abs(fract((t / 1.06 * (mod(face + zi, 2.0) * 2.0 - 1.0)) * 0.5 - zl / S * 1.0 + 0.5) - 0.5) * S * 0.75;
-        float run = pow(0.5 + 0.5 * sin(zl * 0.55 - flow + face * 1.57), 3.0), run2 = 0.45 + 0.55 * pow(0.5 + 0.5 * sin(zl * 0.35 - flow), 2.0);
+        float run = powr(0.5 + 0.5 * sin(zl * 0.55 - flow + face * 1.57), 3.0), run2 = 0.45 + 0.55 * powr(0.5 + 0.5 * sin(zl * 0.35 - flow), 2.0);
         col = P.a * (lineAA(corner, 0.0085, fa, 1.0) * 1.6 + lineAA(u, 0.0028, fa, 0.42) * 0.75 * (0.35 + 1.2 * run));
         col += mix(P.a, P.b, 0.5) * lineAA(fr, 0.0032, fz, S) * 0.90 * run2 * mix(0.2, 1.0, near);
         col += P.a * lineAA(dg, 0.0020, fz, S) * 0.30 * step(0.55, hash21(vec2(mod(face, 4.0), zi))) * near;
         vec3 env = nebula(rf.xy / (abs(rf.z) + 0.45), vec3(0.20, 0.11, 0.03));
-        col += env * (0.05 + 0.35 * pow(1.0 - facing, 3.0)); al = 0.96;
+        col += env * (0.05 + 0.35 * powr(1.0 - facing, 3.0)); al = 0.96;
     } else if (id == 36) {                       // mother-of-pearl
         vec4 tx = tex(vec3(q * 0.16, zl * 0.16), 2.0), t2 = tex(vec3(q * 0.75, zl * 0.35), 0.5);
         float ph = facing * 0.95 + tx.b * 0.45 + 0.06 * zl + 0.25 * sin(th + zl * 1.05) + 0.06 * t2.a;
         vec3 film = 0.80 + 0.20 * cos(TAU * (ph + vec3(0.0, 0.28, 0.58)));
         float rib = 0.5 + 0.5 * sin(9.0 * (th + zl * 1.05) + tx.a * 3.0), shade = 0.25 + 0.75 * max(dot(n, normalize(vec3(-0.3, 0.9, 0.7))), 0.0);
         col = mix(P.a, film, 0.62) * film * shade * (0.20 + 0.05 * rib) * 1.10;
-        col += P.c * pow(max(rf.z, 0.0), 5.0) * 0.28 + film * pow(max(rf.y, 0.0), 6.0) * 0.40 + film * pow(1.0 - facing, 4.0) * 0.12;
+        col += P.c * powr(max(rf.z, 0.0), 5.0) * 0.28 + film * powr(max(rf.y, 0.0), 6.0) * 0.40 + film * powr(1.0 - facing, 4.0) * 0.12;
         col += mix(P.b, vec3(1.0), 0.4) * lineAA(abs(fract((th + zl * 1.05) / TAU + 0.25) - 0.5) * TAU * r * 0.55, 0.010, fz * 0.7, 3.0) * 0.40 * near;
     } else {                                     // 43 butterfly-wing scales
         float S = SEC / floor(SEC / 0.47 + 0.5), v1 = zl / S, best = 0.0; vec3 c = vec3(0.0); float shade = 0.0, hh = 0.0;
         for (int o = 0; o <= 1; o++) {                                       // a row, and the tips of the one before on top
             float row = floor(v1) - float(o), fv = v1 - row, u = th / TAU * 18.0 + 0.5 * mod(row, 2.0), fu = fract(u) - 0.5;
-            float tip = 1.92 - 0.62 * pow(abs(fu) * 2.0, 2.2) - fv, on = o == 0 ? 1.0 : smoothstep(0.0, 0.04 + fz / S, tip);
+            float tip = 1.92 - 0.62 * powr(abs(fu) * 2.0, 2.2) - fv, on = o == 0 ? 1.0 : smoothstep(0.0, 0.04 + fz / S, tip);
             float h = hash21(vec2(mod(floor(u), 18.0), row));
             shade = mix(shade, 0.30 + 0.58 * smoothstep(0.0, 1.7, fv), on);
             if (o == 1) shade += (1.0 - smoothstep(0.0, 0.10 + fz / S, abs(tip - 0.05))) * 0.40 * step(0.0, tip) - 0.16 * smoothstep(-0.30, 0.0, tip) * step(tip, 0.0);
@@ -1241,7 +1242,7 @@ void walls(int id, Portal P, float z0, float da, float db, inout vec3 acc, inout
         c = mix(c, vec3(0.95, 0.42, 0.10), smoothstep(0.36, 0.30, eye) * smoothstep(0.18, 0.24, eye) * 0.85);
         c *= 1.0 - 0.80 * smoothstep(0.22, 0.16, eye) * smoothstep(0.05, 0.09, eye);
         c = mix(c, c * c * 1.6, 0.5);
-        col = c * shade * (0.17 + 0.42 * pow(max(rf.z, 0.0), 3.0) + 0.16 * smoothstep(0.3, 1.0, rf.y)) * 1.35;
+        col = c * shade * (0.17 + 0.42 * powr(max(rf.z, 0.0), 3.0) + 0.16 * smoothstep(0.3, 1.0, rf.y)) * 1.35;
         col += P.c * smoothstep(0.93, 1.0, hh) * (0.4 + 0.4 * sin(flow + hh * 300.0)) * 0.22 * near;
         float vn = abs(fract(th / TAU * 9.0 + 0.12 * sin(zl * 0.8)) - 0.5) * TAU / 9.0 * r;
         col *= 1.0 - 0.75 * smoothstep(0.030 + fa, 0.010, vn);
